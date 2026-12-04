@@ -200,12 +200,18 @@ export function createXTicks(labels: string[], maxCount = 5, viewWidth = CHART_W
   }))
 }
 
-export function createYTicks(min: number, max: number, steps = 4, viewHeight = CHART_HEIGHT): YTick[] {
+export function createYTicks(
+  min: number,
+  max: number,
+  steps = 4,
+  viewHeight = CHART_HEIGHT,
+  priceFormatter: (value: number) => string = formatPrice
+): YTick[] {
   return Array.from({ length: steps }, (_, index) => {
     const ratio = index / (steps - 1)
     const value = max - (max - min) * ratio
     return {
-      label: formatPrice(value),
+      label: priceFormatter(value),
       y: getY(value, min, max, viewHeight)
     }
   })

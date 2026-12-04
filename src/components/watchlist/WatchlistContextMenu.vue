@@ -27,11 +27,17 @@
 <script setup lang="ts">
 import { nextTick, ref, watch } from 'vue'
 
+export interface ContextMenuAction {
+  key: string
+  label: string
+  disabled?: boolean
+}
+
 const props = defineProps<{
   visible: boolean
   x: number
   y: number
-  actions: { key: string; label: string; disabled?: boolean }[]
+  actions: ContextMenuAction[]
 }>()
 
 const emit = defineEmits<{

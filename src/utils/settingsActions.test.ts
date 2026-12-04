@@ -22,6 +22,12 @@ function createStore(overrides: Partial<Settings> = {}) {
     nativeGlass: 'off',
     showShortcut: 'Alt+Q',
     hideShortcut: 'Alt+W',
+    enableUsStocks: false,
+    enableBinanceSpot: false,
+    enableBinanceFutures: false,
+    overseasProxyMode: 'system',
+    overseasProxyUrl: '',
+    trendColorMode: 'auto',
     ...overrides
   }
 

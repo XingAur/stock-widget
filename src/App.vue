@@ -2,16 +2,30 @@
   <div class="app-shell" @mousedown="handleShellMouseDown">
     <TitleBar
       :title="assetTitle"
+      :modules="settingsStore.enabledModules"
+      :active-asset-type="stockStore.activeAssetType"
       @close="handleClose"
       @minimize="handleMinimize"
       @settings="openSettings"
       @toggle-asset-type="toggleAssetType"
+      @select-asset-type="selectAssetType"
     />
 
     <main class="workspace" :class="{ 'detail-left': hasDetail && detailPosition === 'left', 'detail-right': hasDetail && detailPosition === 'right' }" :style="{ '--compact-width': `${compactWindowWidth}px` }">
       <aside class="sidebar">
         <HomeView
           v-if="stockStore.activeAssetType === 'stock' || stockStore.activeAssetType === 'fund'"
+          :selected-code="selectedCode"
+          @select-detail="showDetail"
+        />
+        <UsHomeView
+          v-else-if="stockStore.activeAssetType === 'us'"
+          :selected-code="selectedCode"
+          @select-detail="showDetail"
+        />
+        <CryptoHomeView
+          v-else-if="stockStore.activeAssetType === 'crypto'"
+          :key="settingsStore.cryptoMarkets.join()"
           :selected-code="selectedCode"
           @select-detail="showDetail"
         />
@@ -26,6 +40,16 @@
         />
         <FundDetailView
           v-else-if="selectedDetail?.assetType === 'fund'"
+          :code="selectedCode"
+          @close="closeDetail"
+        />
+        <UsDetailView
+          v-else-if="selectedDetail?.assetType === 'us'"
+          :code="selectedCode"
+          @close="closeDetail"
+        />
+        <CryptoDetailView
+          v-else-if="selectedDetail?.assetType === 'crypto'"
           :code="selectedCode"
           @close="closeDetail"
         />
@@ -63,9 +87,13 @@ import BaseModal from './components/common/BaseModal.vue'
 import TitleBar from './components/TitleBar.vue'
 import UpdateDialog, { type UpdateCheckInfo, type UpdateDialogState } from './components/UpdateDialog.vue'
 import HomeView from './views/Home.vue'
+import UsHomeView from './views/UsHome.vue'
+import CryptoHomeView from './views/CryptoHome.vue'
 import MarketView from './views/MarketView.vue'
+import { useCryptoStore } from './stores/crypto'
 import { useSettingsStore } from './stores/settings'
 import { useStockStore } from './stores/stock'
+import { useUsStockStore } from './stores/usStock'
 import type { AssetType } from './api/stock'
 import { getAssetTitle, getNextAssetType } from './utils/assets'
 import { flushPersistedState, isTauriRuntime } from './utils/persistence'
@@ -76,9 +104,13 @@ import { kickWebViewPaint, onPageVisibilityChange, reloadIfAppShellMissing } fro
 
 const DetailView = defineAsyncComponent(() => import('./views/Detail.vue'))
 const FundDetailView = defineAsyncComponent(() => import('./views/FundDetail.vue'))
+const UsDetailView = defineAsyncComponent(() => import('./views/UsDetail.vue'))
+const CryptoDetailView = defineAsyncComponent(() => import('./views/CryptoDetail.vue'))
 const SettingsView = defineAsyncComponent(() => import('./views/Settings.vue'))
 
 const stockStore = useStockStore()
+const usStore = useUsStockStore()
+const cryptoStore = useCryptoStore()
 const settingsStore = useSettingsStore()
 
 const COMPACT_SIZE = { width: 250, height: 480 }
@@ -179,6 +211,37 @@ function clearResumeTimer() {
   }
 }
 
+async function applyOverseasProxy(): Promise<void> {
+  if (!isTauriRuntime()) return
+  try {
+    await invoke('set_overseas_proxy', {
+      mode: settingsStore.settings.overseasProxyMode,
+      url: settingsStore.settings.overseasProxyUrl
+    })
+  } catch (error) {
+    logError('同步海外行情代理设置失败', error)
+  }
+}
+
+function syncActiveModulePolling(assetType: AssetType): void {
+  if (assetType === 'us') {
+    usStore.startAutoRefresh()
+    cryptoStore.stopAutoRefresh()
+    return
+  }
+  if (assetType === 'crypto') {
+    cryptoStore.startAutoRefresh()
+    usStore.stopAutoRefresh()
+    return
+  }
+  usStore.stopAutoRefresh()
+  cryptoStore.stopAutoRefresh()
+}
+
+function syncResolvedTrend(assetType: AssetType): void {
+  settingsStore.setResolvedTrend(assetType === 'us' || assetType === 'crypto' ? 'intl' : 'cn')
+}
+
 async function resumeAfterHidden() {
   kickWebViewPaint()
   if (reloadIfAppShellMissing()) {
@@ -186,7 +249,14 @@ async function resumeAfterHidden() {
   }
 
   stockStore.startAutoRefresh()
-  await stockStore.refreshAll()
+  syncActiveModulePolling(stockStore.activeAssetType)
+  if (stockStore.activeAssetType === 'us') {
+    await usStore.refreshAll()
+  } else if (stockStore.activeAssetType === 'crypto') {
+    await cryptoStore.refreshAll()
+  } else {
+    await stockStore.refreshAll()
+  }
 }
 
 function scheduleResume() {
@@ -232,7 +302,11 @@ function handleAssetTypeChange(assetType: AssetType) {
 }
 
 function toggleAssetType() {
-  const nextAssetType = getNextAssetType(stockStore.activeAssetType)
+  const nextAssetType = getNextAssetType(stockStore.activeAssetType, settingsStore.enabledModules)
+  stockStore.setActiveAssetType(nextAssetType)
+}
+
+function selectAssetType(nextAssetType: AssetType) {
   stockStore.setActiveAssetType(nextAssetType)
 }
 
@@ -390,8 +464,17 @@ async function handleMinimize() {
 watch(() => stockStore.activeAssetType, (nextAssetType) => {
   detailSelectionSeq += 1
   rememberWatchlistView(nextAssetType)
+  syncResolvedTrend(nextAssetType)
+  syncActiveModulePolling(nextAssetType)
   handleAssetTypeChange(nextAssetType)
 })
+
+watch(
+  () => [settingsStore.settings.overseasProxyMode, settingsStore.settings.overseasProxyUrl],
+  () => {
+    void applyOverseasProxy()
+  }
+)
 
 watch(() => settingsStore.settings.showSparklines, () => {
   void syncMinimumWindowSize()
@@ -424,10 +507,31 @@ watch(() => [...stockStore.fundWatchList], (fundWatchList) => {
   }
 })
 
+watch(() => [...usStore.watchList], (usWatchList) => {
+  if (selectedDetail.value?.assetType !== 'us') {
+    return
+  }
+
+  if (!usWatchList.includes(selectedCode.value)) {
+    void closeDetail()
+  }
+})
+
+watch(() => [...cryptoStore.watchList], (cryptoWatchList) => {
+  if (selectedDetail.value?.assetType !== 'crypto') {
+    return
+  }
+
+  if (!cryptoWatchList.includes(selectedCode.value)) {
+    void closeDetail()
+  }
+})
+
 onMounted(async () => {
   window.addEventListener('keydown', handleGlobalKeydown)
   await settingsStore.load()
   await applyGlobalShortcuts()
+  await applyOverseasProxy()
   await syncMinimumWindowSize()
   try {
     await invoke('set_always_on_top', { enabled: settingsStore.settings.alwaysOnTop })
@@ -435,11 +539,15 @@ onMounted(async () => {
     console.error('Apply always on top setting error:', error)
   }
   await stockStore.init()
+  syncResolvedTrend(stockStore.activeAssetType)
+  syncActiveModulePolling(stockStore.activeAssetType)
 
   stopVisibility = onPageVisibilityChange((visible) => {
     if (!visible) {
       clearResumeTimer()
       stockStore.stopAutoRefresh()
+      usStore.stopAutoRefresh()
+      cryptoStore.stopAutoRefresh()
       return
     }
 
@@ -471,6 +579,8 @@ onUnmounted(() => {
   unlistenCheckUpdate?.()
   clearResumeTimer()
   stockStore.stopAutoRefresh()
+  usStore.stopAutoRefresh()
+  cryptoStore.stopAutoRefresh()
 })
 </script>
 

@@ -67,6 +67,7 @@ function handleKeydown(event: KeyboardEvent) {
 /* 标签页外观来自 coolove-ui 的 cl-tabs；详情页标签更宽松一些 */
 .tab-bar {
   gap: 12px;
+  flex-shrink: 0;
 }
 
 .tab-btn {
@@ -75,6 +76,7 @@ function handleKeydown(event: KeyboardEvent) {
 
 .chart-meta {
   display: flex;
+  flex-shrink: 0;
   align-items: center;
   gap: 12px;
   min-height: 28px;

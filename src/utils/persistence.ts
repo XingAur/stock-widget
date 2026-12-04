@@ -5,8 +5,8 @@ export const PERSIST_SHADOW_KEY = 'appStateShadow'
 const PERSIST_DEBOUNCE_MS = 300
 
 const PERSISTED_STATE_KEYS = [
-  'watchList', 'fundWatchList', 'fundNames', 'stockPositions',
-  'fundPositions', 'fundLedgers', 'activeAssetType', 'activeMarket', 'settings'
+  'watchList', 'fundWatchList', 'fundNames', 'usWatchList', 'cryptoWatchList',
+  'stockPositions', 'fundPositions', 'fundLedgers', 'activeAssetType', 'activeMarket', 'settings'
 ] as const
 
 export type PersistedStateKey = typeof PERSISTED_STATE_KEYS[number]
@@ -17,6 +17,8 @@ export interface PersistedAppState {
   watchList?: string[]
   fundWatchList?: string[]
   fundNames?: Record<string, string>
+  usWatchList?: string[]
+  cryptoWatchList?: string[]
   stockPositions?: Record<string, unknown>
   fundPositions?: Record<string, unknown>
   fundLedgers?: Record<string, unknown>
@@ -61,7 +63,10 @@ export function migratePersistedState(parsed: unknown): PersistedAppState | null
       .filter((key) => Object.prototype.hasOwnProperty.call(record, key))
       .map((key) => [key, record[key]])),
     ...(record.activeAssetType !== undefined ? {
-      activeAssetType: record.activeAssetType === 'fund' || record.activeAssetType === 'market'
+      activeAssetType: record.activeAssetType === 'fund'
+        || record.activeAssetType === 'us'
+        || record.activeAssetType === 'crypto'
+        || record.activeAssetType === 'market'
         ? record.activeAssetType : 'stock'
     } : {}),
     schemaVersion: PERSIST_SCHEMA_VERSION,

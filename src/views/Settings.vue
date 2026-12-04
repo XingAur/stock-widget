@@ -218,6 +218,25 @@
         <div class="cl-panel settings-card">
           <div class="cl-setting settings-row select-row">
             <div class="cl-setting__info">
+              <span class="cl-setting__label">涨跌配色</span>
+              <span class="cl-setting__desc">自动模式：A股/基金红涨绿跌，美股/币安绿涨红跌</span>
+            </div>
+            <select
+              class="cl-select glass-select"
+              aria-label="涨跌配色"
+              :value="settings.settings.trendColorMode"
+              @change="setTrendColorMode($event)"
+            >
+              <option value="auto">自动（随市场切换）</option>
+              <option value="cn">始终红涨绿跌</option>
+              <option value="intl">始终绿涨红跌</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="cl-panel settings-card">
+          <div class="cl-setting settings-row select-row">
+            <div class="cl-setting__info">
               <span class="cl-setting__label">系统毛玻璃（实验）</span>
               <span class="cl-setting__desc">{{ glassDesc }}</span>
             </div>
@@ -259,6 +278,61 @@
           </div>
         </div>
       </section>
+
+      <section class="settings-section">
+        <h3 class="cl-section-head settings-section-title"><Globe :size="13" aria-hidden="true" />海外行情</h3>
+        <div class="cl-panel settings-card">
+          <div v-for="item in overseasOptions" :key="item.key" class="cl-setting settings-row">
+            <div class="cl-setting__info">
+              <span class="cl-setting__label">{{ item.label }}</span>
+              <span class="cl-setting__desc">{{ item.description }}</span>
+            </div>
+            <label class="cl-switch overseas-switch">
+              <input type="checkbox" :aria-label="item.label" :checked="settings.settings[item.key]"
+                @change="settings.updateSettings(item.key, ($event.target as HTMLInputElement).checked)">
+              <span class="cl-switch__track"></span>
+            </label>
+          </div>
+        </div>
+      </section>
+
+      <!-- 海外行情代理 -->
+      <section v-if="settings.cryptoMarkets.length" class="settings-section">
+        <h3 class="cl-section-head settings-section-title"><Globe :size="13" aria-hidden="true" />海外行情代理</h3>
+        <div class="cl-panel settings-card">
+          <div class="cl-setting settings-row select-row">
+            <div class="cl-setting__info">
+              <span class="cl-setting__label">代理模式</span>
+              <span class="cl-setting__desc">仅用于币安公共行情，A股/基金/美股保持直连</span>
+            </div>
+            <select
+              class="cl-select glass-select"
+              aria-label="海外行情代理模式"
+              :value="settings.settings.overseasProxyMode"
+              @change="setOverseasProxyMode($event)"
+            >
+              <option value="system">跟随系统代理（推荐）</option>
+              <option value="custom">自定义代理地址</option>
+              <option value="direct">直连（不使用代理）</option>
+            </select>
+          </div>
+
+          <div v-if="settings.settings.overseasProxyMode === 'custom'" class="proxy-custom-row">
+            <input
+              v-model="proxyUrlDraft"
+              type="text"
+              class="cl-input cl-input--sm proxy-url-input"
+              aria-label="自定义代理地址"
+              placeholder="http://127.0.0.1:7890"
+              @keydown.enter.prevent="applyCustomProxy"
+            />
+            <button class="cl-btn cl-btn--sm cl-btn--primary" type="button" @click="applyCustomProxy">应用</button>
+          </div>
+        </div>
+        <p class="settings-hint" :class="{ 'is-error': proxyError }">
+          {{ proxyError || proxyFeedback || '支持 http:// 或 https:// 代理（例如 Clash 默认端口 http://127.0.0.1:7890）' }}
+        </p>
+      </section>
     </div>
 
     <footer class="cl-dialog__foot settings-footer">
@@ -276,6 +350,7 @@ import {
   CornerDownRight,
   CornerUpLeft,
   CornerUpRight,
+  Globe,
   Keyboard,
   ListFilter,
   Moon,
@@ -287,7 +362,12 @@ import {
 import { invoke } from '@tauri-apps/api/core'
 import { PhysicalPosition } from '@tauri-apps/api/dpi'
 import { currentMonitor, getCurrentWindow } from '@tauri-apps/api/window'
-import { useSettingsStore, FONT_OPTIONS } from '../stores/settings'
+import {
+  useSettingsStore,
+  FONT_OPTIONS,
+  type OverseasProxyMode,
+  type TrendColorMode
+} from '../stores/settings'
 import { NATIVE_GLASS_OPTIONS, type NativeGlassMode } from '../coolove-ui/nativeGlass'
 import {
   resetSettingsWithEffects,
@@ -316,6 +396,57 @@ const glassDesc = computed(() => {
 
 function setNativeGlass(event: Event) {
   settings.updateSettings('nativeGlass', (event.target as HTMLSelectElement).value as NativeGlassMode)
+}
+
+function setTrendColorMode(event: Event) {
+  settings.updateSettings('trendColorMode', (event.target as HTMLSelectElement).value as TrendColorMode)
+}
+
+const overseasOptions = [
+  { key: 'enableUsStocks', label: '美股自选', description: '个股与 ETF 行情' },
+  { key: 'enableBinanceSpot', label: '币安现货', description: '现货交易对行情和盘口' },
+  { key: 'enableBinanceFutures', label: '币安永续合约', description: 'U 本位合约行情和资金费率，受地区可用性限制' }
+] as const
+
+const proxyUrlDraft = ref(settings.settings.overseasProxyUrl)
+const proxyError = ref('')
+const proxyFeedback = ref('')
+
+async function syncProxyToBackend(mode: OverseasProxyMode, url: string) {
+  proxyError.value = ''
+  proxyFeedback.value = ''
+  if (!isTauriRuntime()) {
+    proxyFeedback.value = '代理配置已保存'
+    return true
+  }
+  try {
+    await invoke('set_overseas_proxy', { mode, url })
+    proxyFeedback.value = '海外代理配置已生效'
+    return true
+  } catch (error) {
+    proxyError.value = error instanceof Error ? error.message : String(error)
+    return false
+  }
+}
+
+async function setOverseasProxyMode(event: Event) {
+  const mode = (event.target as HTMLSelectElement).value as OverseasProxyMode
+  settings.updateSettings('overseasProxyMode', mode)
+  if (mode !== 'custom') {
+    await syncProxyToBackend(mode, settings.settings.overseasProxyUrl)
+  } else if (proxyUrlDraft.value.trim()) {
+    await applyCustomProxy()
+  }
+}
+
+async function applyCustomProxy() {
+  const url = proxyUrlDraft.value.trim()
+  if (!url) {
+    proxyError.value = '请输入代理地址，例如 http://127.0.0.1:7890'
+    return
+  }
+  settings.updateSettings('overseasProxyUrl', url)
+  await syncProxyToBackend('custom', url)
 }
 const pendingKeys = ref<Partial<Record<'alwaysOnTop' | 'autoStart' | 'reset', boolean>>>({})
 const actionError = ref('')
@@ -512,6 +643,16 @@ async function handleReset() {
 </script>
 
 <style scoped>
+.overseas-switch input {
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  z-index: 1;
+  cursor: pointer;
+}
+
+
 /* 控件外观来自 coolove-ui（cl-setting / cl-switch / cl-segmented / cl-range），这里只负责分组与间距 */
 .settings-view {
   height: 100%;
@@ -706,6 +847,18 @@ async function handleReset() {
 
 .glass-select {
   margin-bottom: 10px;
+}
+
+.proxy-custom-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 2px 0 10px;
+}
+
+.proxy-url-input {
+  flex: 1;
+  min-width: 0;
 }
 
 .opacity-value {

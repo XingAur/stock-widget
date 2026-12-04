@@ -14,9 +14,15 @@ describe('settings normalization', () => {
       fontFamily: 'Arial, sans-serif',
       showIndices: false,
       showSparklines: false,
+      enableUsStocks: true,
+      enableBinanceSpot: true,
+      enableBinanceFutures: true,
       nativeGlass: 'acrylic',
       showShortcut: 'Ctrl+Alt+K',
-      hideShortcut: 'Ctrl+Alt+H'
+      hideShortcut: 'Ctrl+Alt+H',
+      overseasProxyMode: 'custom',
+      overseasProxyUrl: 'http://127.0.0.1:7890',
+      trendColorMode: 'intl'
     })
 
     expect(settings).toEqual({
@@ -30,9 +36,15 @@ describe('settings normalization', () => {
       fontFamily: 'Arial, sans-serif',
       showIndices: false,
       showSparklines: false,
+      enableUsStocks: true,
+      enableBinanceSpot: true,
+      enableBinanceFutures: true,
       nativeGlass: 'acrylic',
       showShortcut: 'Ctrl+Alt+K',
-      hideShortcut: 'Ctrl+Alt+H'
+      hideShortcut: 'Ctrl+Alt+H',
+      overseasProxyMode: 'custom',
+      overseasProxyUrl: 'http://127.0.0.1:7890',
+      trendColorMode: 'intl'
     })
   })
 
@@ -48,7 +60,10 @@ describe('settings normalization', () => {
       fontFamily: 123,
       showIndices: 'true',
       showSparklines: [],
-      nativeGlass: 'liquid'
+      nativeGlass: 'liquid',
+      overseasProxyMode: 'socks9',
+      overseasProxyUrl: 42,
+      trendColorMode: 'purple'
     })
 
     expect(settings).toEqual(DEFAULT_SETTINGS)

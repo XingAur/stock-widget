@@ -127,7 +127,7 @@ pub struct MinutePoint {
     pub average_price: f64,
 }
 
-#[derive(Debug, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct KlinePoint {
     pub time: String,
@@ -165,4 +165,123 @@ pub struct GlobalIndex {
     pub gain_count: Option<i64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub lose_count: Option<i64>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct CryptoQuote {
+    pub id: String,
+    pub symbol: String,
+    pub base_asset: String,
+    pub quote_asset: String,
+    /// "spot" | "um"
+    pub market_type: String,
+    pub price: f64,
+    pub change: f64,
+    pub change_percent: f64,
+    pub high_24h: f64,
+    pub low_24h: f64,
+    pub volume_24h: f64,
+    pub quote_volume_24h: f64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mark_price: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub index_price: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub funding_rate: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub next_funding_time: Option<i64>,
+    pub time: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct CryptoSearchResult {
+    pub id: String,
+    pub symbol: String,
+    pub name: String,
+    /// "spot" | "um"
+    pub market_type: String,
+    pub base_asset: String,
+    pub quote_asset: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct CryptoKlinePoint {
+    pub time: String,
+    pub open: f64,
+    pub close: f64,
+    pub high: f64,
+    pub low: f64,
+    pub volume: f64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct CryptoOrderLevel {
+    pub price: f64,
+    pub quantity: f64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct CryptoOrderBook {
+    pub bids: Vec<CryptoOrderLevel>,
+    pub asks: Vec<CryptoOrderLevel>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct UsExtendedQuote {
+    pub price: f64,
+    pub change: f64,
+    pub change_percent: f64,
+    /// "pre" | "after"
+    pub tag: String,
+    pub time: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct UsStockQuote {
+    pub code: String,
+    pub full_code: String,
+    pub name: String,
+    pub english_name: String,
+    pub exchange: String,
+    pub asset_class: String,
+    pub price: f64,
+    pub change: f64,
+    pub change_percent: f64,
+    pub high: f64,
+    pub low: f64,
+    pub open: f64,
+    pub prev_close: f64,
+    pub volume: i64,
+    pub amount: f64,
+    pub turnover_rate: f64,
+    pub total_market_cap: f64,
+    pub time: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub extended_price: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub extended: Option<UsExtendedQuote>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct UsStockSearchResult {
+    pub code: String,
+    pub full_code: String,
+    pub name: String,
+    pub market: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct UsKlinePayload {
+    pub points: Vec<KlinePoint>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub extended: Option<UsExtendedQuote>,
 }

@@ -20,33 +20,122 @@
           <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33h.01a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51h.01a1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.01a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" />
         </svg>
       </button>
-      <button class="cl-titlebar__title app-title" type="button" title="切换股票/基金" aria-label="切换股票与基金列表" @click.stop="$emit('toggleAssetType')">
+      <button
+        class="cl-titlebar__title app-title"
+        type="button"
+        title="左键切换已开启的行情模块，右键快速跳转"
+        aria-label="切换行情模块"
+        :aria-expanded="menuOpen"
+        aria-haspopup="menu"
+        @click.stop="handleTitleClick"
+        @contextmenu.prevent.stop="openModuleMenu"
+      >
         <span v-if="title.startsWith('A+')" class="brand-prefix">A<span class="brand-plus">+</span></span>{{ displayTitle }}
+      </button>
+    </div>
+
+    <div
+      v-if="menuOpen"
+      ref="menuRef"
+      class="cl-menu title-module-menu"
+      role="menu"
+      aria-label="切换行情模块"
+      @mousedown.stop
+      @click.stop
+    >
+      <button
+        v-for="item in modules"
+        :key="item.type"
+        class="cl-menu__item title-module-item"
+        :class="{ 'is-active': activeAssetType === item.type }"
+        type="button"
+        role="menuitemradio"
+        :aria-checked="activeAssetType === item.type"
+        @click="selectModule(item.type)"
+      >
+        <span>{{ item.label }}</span>
+        <span v-if="activeAssetType === item.type" class="title-module-dot" aria-hidden="true"></span>
       </button>
     </div>
   </header>
 </template>
 
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, onMounted, onUnmounted, ref } from 'vue'
+import type { AssetType } from '../api/stock'
+import type { AssetModuleOption } from '../utils/assets'
 
 const props = defineProps<{
   title: string
+  modules: readonly AssetModuleOption[]
+  activeAssetType?: AssetType
 }>()
 
-defineEmits<{
+const emit = defineEmits<{
   close: []
   minimize: []
   settings: []
   toggleAssetType: []
+  selectAssetType: [type: AssetType]
 }>()
+
+const menuOpen = ref(false)
+const menuRef = ref<HTMLElement | null>(null)
 
 // 恢复量化功能加入前的整段标题；单独包裹加号仅用于着色。
 const displayTitle = computed(() => props.title.replace(/^A\+/, '').trim() || props.title)
+
+function closeModuleMenu() {
+  menuOpen.value = false
+}
+
+function openModuleMenu() {
+  menuOpen.value = true
+}
+
+function handleTitleClick() {
+  closeModuleMenu()
+  emit('toggleAssetType')
+}
+
+function selectModule(type: AssetType) {
+  closeModuleMenu()
+  emit('selectAssetType', type)
+}
+
+function handleWindowPointerDown(event: MouseEvent) {
+  if (!menuOpen.value) return
+  if (menuRef.value && event.target instanceof Node && menuRef.value.contains(event.target)) {
+    return
+  }
+  closeModuleMenu()
+}
+
+function handleWindowKeydown(event: KeyboardEvent) {
+  if (menuOpen.value && event.key === 'Escape') {
+    event.preventDefault()
+    event.stopPropagation()
+    closeModuleMenu()
+  }
+}
+
+onMounted(() => {
+  window.addEventListener('mousedown', handleWindowPointerDown)
+  window.addEventListener('keydown', handleWindowKeydown, true)
+})
+
+onUnmounted(() => {
+  window.removeEventListener('mousedown', handleWindowPointerDown)
+  window.removeEventListener('keydown', handleWindowKeydown, true)
+})
 </script>
 
 <style scoped>
-/* A+ 与标题合为同一个股票/基金切换入口，不使用可交互徽标样式。 */
+.title-bar {
+  position: relative;
+}
+
+/* A+ 与标题合为同一个模块切换入口，保持紧凑标题字号。 */
 .window-controls {
   gap: 8px;
   min-width: 0;
@@ -60,11 +149,41 @@ const displayTitle = computed(() => props.title.replace(/^A\+/, '').trim() || pr
 }
 
 .app-title {
-  margin-left: 10px;
+  margin-left: 8px;
   padding: 2px 4px;
   min-width: 0;
+  font-size: var(--fs-md);
+  line-height: 1.2;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.title-module-menu {
+  position: absolute;
+  top: calc(100% - 2px);
+  left: 72px;
+  min-width: 124px;
+  z-index: 40;
+}
+
+.title-module-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.title-module-item.is-active {
+  color: var(--accent-text);
+  font-weight: 600;
+}
+
+.title-module-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  background: var(--accent);
+  flex-shrink: 0;
 }
 </style>

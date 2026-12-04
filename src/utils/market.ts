@@ -1,4 +1,5 @@
 import type { AssetType, GlobalIndexData, MarketKey } from '../api/stock'
+import { isWatchlistAssetType, type WatchlistAssetType } from './assets'
 
 export interface MarketGroup {
   key: MarketKey
@@ -17,16 +18,16 @@ export const MARKET_GROUPS: readonly MarketGroup[] = [
 /** 行情时间距现在多久以内视为盘中（分钟）；休市/节假日时行情时间停在收盘，自然判定为休市 */
 const OPEN_MARKET_MAX_STALE_MINUTES = 30
 
-/** 地球按钮是开关：记录进入市场页前的自选视图（股票/基金），便于返回 */
-let lastWatchlistView: 'stock' | 'fund' = 'stock'
+/** 地球按钮是开关：记录进入市场页前的自选视图（股票/基金/美股/币安），便于返回 */
+let lastWatchlistView: WatchlistAssetType = 'stock'
 
 export function rememberWatchlistView(assetType: AssetType): void {
-  if (assetType === 'stock' || assetType === 'fund') {
+  if (isWatchlistAssetType(assetType)) {
     lastWatchlistView = assetType
   }
 }
 
-export function lastWatchlistViewType(): 'stock' | 'fund' {
+export function lastWatchlistViewType(): WatchlistAssetType {
   return lastWatchlistView
 }
 

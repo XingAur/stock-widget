@@ -36,7 +36,9 @@ export const initScript = `
   const PERSIST_KEY = ${JSON.stringify(MOCK_PERSIST_KEY)};
   const state = {
     calls: [],
+    cryptoRequests: [],
     commandDelays: {},
+    missingCryptoIds: [],
     dragCount: 0,
     stocks: [],
     windowBounds: { x: 1560, y: 128, width: 350, height: 600, scale: 1.25 }
@@ -68,6 +70,7 @@ export const initScript = `
     },
     invoke: async function (cmd, args) {
       state.calls.push(cmd);
+      if (cmd.includes('crypto')) state.cryptoRequests.push({ cmd, ...args });
       const delay = state.commandDelays[cmd];
       if (delay) await new Promise(resolve => setTimeout(resolve, delay));
       switch (cmd) {
@@ -244,6 +247,81 @@ export const initScript = `
           state.shortcutCalls = state.shortcutCalls || [];
           state.shortcutCalls.push(args);
           return null;
+        case 'set_overseas_proxy':
+          state.proxyCalls = state.proxyCalls || [];
+          state.proxyCalls.push(args);
+          return null;
+        case 'search_crypto': {
+          const kw = String(args.keyword || '').trim().toUpperCase();
+          const base = kw.replace(/USDT$/, '') || 'BTC';
+          const catalog = [
+            { id: 'bn-spot:BTCUSDT', symbol: 'BTCUSDT', name: 'BTC/USDT 现货', marketType: 'spot', baseAsset: 'BTC', quoteAsset: 'USDT' },
+            { id: 'bn-um:BTCUSDT', symbol: 'BTCUSDT', name: 'BTCUSDT 永续', marketType: 'um', baseAsset: 'BTC', quoteAsset: 'USDT' },
+            { id: 'bn-spot:ETHUSDT', symbol: 'ETHUSDT', name: 'ETH/USDT 现货', marketType: 'spot', baseAsset: 'ETH', quoteAsset: 'USDT' },
+            { id: 'bn-um:ETHUSDT', symbol: 'ETHUSDT', name: 'ETHUSDT 永续', marketType: 'um', baseAsset: 'ETH', quoteAsset: 'USDT' },
+            { id: 'bn-spot:SOLUSDT', symbol: 'SOLUSDT', name: 'SOL/USDT 现货', marketType: 'spot', baseAsset: 'SOL', quoteAsset: 'USDT' },
+            { id: 'bn-um:SOLUSDT', symbol: 'SOLUSDT', name: 'SOLUSDT 永续', marketType: 'um', baseAsset: 'SOL', quoteAsset: 'USDT' }
+          ];
+          return catalog.filter(item => (args.markets || []).includes(item.marketType) && (item.symbol.includes(base) || item.baseAsset.includes(base)));
+        }
+        case 'fetch_crypto_quotes': {
+          const db = {
+            'bn-spot:BTCUSDT': { id: 'bn-spot:BTCUSDT', symbol: 'BTCUSDT', baseAsset: 'BTC', quoteAsset: 'USDT', marketType: 'spot', price: 68450.5, change: 1450.5, changePercent: 2.16, high24h: 69100, low24h: 66800, volume24h: 28500, quoteVolume24h: 1950000000, time: '14:30:00' },
+            'bn-um:BTCUSDT': { id: 'bn-um:BTCUSDT', symbol: 'BTCUSDT', baseAsset: 'BTC', quoteAsset: 'USDT', marketType: 'um', price: 68468.2, change: 1468.2, changePercent: 2.19, high24h: 69120, low24h: 66790, volume24h: 142000, quoteVolume24h: 9720000000, markPrice: 68465.1, indexPrice: 68452.0, fundingRate: 0.0001, nextFundingTime: Date.now() + 3665000, time: '14:30:00' },
+            'bn-spot:ETHUSDT': { id: 'bn-spot:ETHUSDT', symbol: 'ETHUSDT', baseAsset: 'ETH', quoteAsset: 'USDT', marketType: 'spot', price: 2450.2, change: -35.8, changePercent: -1.44, high24h: 2510, low24h: 2410, volume24h: 182000, quoteVolume24h: 446000000, time: '14:30:00' },
+            'bn-um:ETHUSDT': { id: 'bn-um:ETHUSDT', symbol: 'ETHUSDT', baseAsset: 'ETH', quoteAsset: 'USDT', marketType: 'um', price: 2451.0, change: -35.0, changePercent: -1.41, high24h: 2512, low24h: 2408, volume24h: 620000, quoteVolume24h: 1519000000, markPrice: 2450.8, indexPrice: 2450.1, fundingRate: 0.00008, nextFundingTime: Date.now() + 3665000, time: '14:30:00' },
+            'bn-spot:SOLUSDT': { id: 'bn-spot:SOLUSDT', symbol: 'SOLUSDT', baseAsset: 'SOL', quoteAsset: 'USDT', marketType: 'spot', price: 158.4, change: 6.2, changePercent: 4.07, high24h: 160.1, low24h: 150.5, volume24h: 3200000, quoteVolume24h: 506000000, time: '14:30:00' },
+            'bn-um:SOLUSDT': { id: 'bn-um:SOLUSDT', symbol: 'SOLUSDT', baseAsset: 'SOL', quoteAsset: 'USDT', marketType: 'um', price: 158.55, change: 6.35, changePercent: 4.17, high24h: 160.3, low24h: 150.4, volume24h: 9800000, quoteVolume24h: 1553000000, markPrice: 158.5, indexPrice: 158.42, fundingRate: 0.00012, nextFundingTime: Date.now() + 3665000, time: '14:30:00' }
+          };
+          return (args.ids || []).filter(id => !state.missingCryptoIds.includes(id)).map(id => db[id]).filter(Boolean);
+        }
+        case 'fetch_crypto_klines': {
+          const basePrice = String(args.id || '').includes('BTC') ? 68000 : String(args.id || '').includes('SOL') ? 155 : 2450;
+          return Array.from({ length: 30 }, (_, i) => {
+            const p = Number((basePrice * (0.99 + i * 0.0008)).toFixed(2));
+            return { time: '09-' + String(i + 1).padStart(2, '0') + ' 12:00', open: p * 0.999, close: p, high: p * 1.003, low: p * 0.997, volume: 120 + i * 5 };
+          });
+        }
+        case 'fetch_crypto_depth': {
+          const basePrice = String(args.id || '').includes('BTC') ? 68468 : 2450;
+          return {
+            bids: [0, 1, 2, 3, 4].map(i => ({ price: basePrice - (i + 1) * 0.5, quantity: 1.2 + i * 0.4 })),
+            asks: [0, 1, 2, 3, 4].map(i => ({ price: basePrice + (i + 1) * 0.5, quantity: 0.9 + i * 0.35 }))
+          };
+        }
+        case 'search_us_stocks': {
+          const kw = String(args.keyword || '').trim().toUpperCase();
+          const catalog = [
+            { code: 'NVDA', fullCode: 'NVDA.OQ', name: '英伟达', market: 'NASDAQ' },
+            { code: 'AAPL', fullCode: 'AAPL.OQ', name: '苹果', market: 'NASDAQ' },
+            { code: 'QQQ', fullCode: 'QQQ.OQ', name: '纳指100ETF', market: 'ETF' },
+            { code: 'TSLA', fullCode: 'TSLA.OQ', name: '特斯拉', market: 'NASDAQ' }
+          ];
+          return catalog.filter(item => item.code.includes(kw) || item.name.includes(args.keyword || ''));
+        }
+        case 'fetch_us_stocks': {
+          const db = {
+            NVDA: { code: 'NVDA', fullCode: 'NVDA.OQ', name: '英伟达', englishName: 'NVIDIA Corp', exchange: 'NASDAQ', assetClass: 'GP', price: 138.6, change: 3.45, changePercent: 2.55, high: 139.8, low: 135.1, open: 136.0, prevClose: 135.15, volume: 48200000, amount: 6680000000, turnoverRate: 1.95, totalMarketCap: 33900, time: '2026-09-16 16:00:00' },
+            AAPL: { code: 'AAPL', fullCode: 'AAPL.OQ', name: '苹果', englishName: 'Apple Inc', exchange: 'NASDAQ', assetClass: 'GP', price: 228.4, change: -1.1, changePercent: -0.48, high: 230.0, low: 227.5, open: 229.2, prevClose: 229.5, volume: 32100000, amount: 7330000000, turnoverRate: 0.21, totalMarketCap: 34800, time: '2026-09-16 16:00:00' },
+            QQQ: { code: 'QQQ', fullCode: 'QQQ.OQ', name: '纳指100ETF', englishName: 'Invesco QQQ Trust', exchange: 'NASDAQ', assetClass: 'GP-ETF', price: 486.2, change: 4.1, changePercent: 0.85, high: 487.5, low: 482.3, open: 483.0, prevClose: 482.1, volume: 21000000, amount: 10210000000, turnoverRate: 0.55, totalMarketCap: 2900, time: '2026-09-16 16:00:00' },
+            TSLA: { code: 'TSLA', fullCode: 'TSLA.OQ', name: '特斯拉', englishName: 'Tesla Inc', exchange: 'NASDAQ', assetClass: 'GP', price: 254.3, change: 8.9, changePercent: 3.63, high: 256.0, low: 245.5, open: 247.0, prevClose: 245.4, volume: 65000000, amount: 16500000000, turnoverRate: 2.04, totalMarketCap: 8100, time: '2026-09-16 16:00:00' }
+          };
+          return (args.codes || []).map(c => db[String(c).toUpperCase()]).filter(Boolean);
+        }
+        case 'fetch_us_minute':
+          return [
+            { time: '09:30', price: 136.0, volume: 1000, averagePrice: 136.0 },
+            { time: '10:00', price: 137.4, volume: 1500, averagePrice: 136.8 },
+            { time: '10:30', price: 138.6, volume: 1800, averagePrice: 137.5 }
+          ];
+        case 'fetch_us_kline':
+          return {
+            points: Array.from({ length: 30 }, (_, i) => {
+              const p = Number((125 + i * 0.45).toFixed(2));
+              return { time: '2026-08-' + String(i + 1).padStart(2, '0'), open: p - 0.5, close: p, high: p + 0.8, low: p - 0.9, volume: 40000000 };
+            }),
+            extended: { price: 139.25, change: 0.65, changePercent: 0.47, tag: 'after', time: '2026-09-16 18:15:00' }
+          };
         case 'plugin:window|scale_factor':
           return 1;
         case 'plugin:window|outer_position':
@@ -318,4 +396,11 @@ export async function waitForPersistedState(
 export async function simulateAppRestart(page: Page): Promise<void> {
   await page.reload({ waitUntil: 'domcontentloaded' })
   await page.waitForSelector('.app-shell')
+}
+
+export async function enableOverseasMarkets(page: Page, ...labels: string[]): Promise<void> {
+  await page.getByRole('button', { name: '打开设置' }).click()
+  const dialog = page.getByRole('dialog', { name: '应用设置' })
+  for (const label of labels) await dialog.getByRole('checkbox', { name: label, exact: true }).check()
+  await dialog.getByRole('button', { name: '关闭设置' }).click()
 }

@@ -268,29 +268,18 @@
   -webkit-font-smoothing: antialiased;
 }
 
-.cl-scope *,
-.cl-window *,
-.cl-scope *::before,
-.cl-scope *::after,
-.cl-window *::before,
-.cl-window *::after {
+:where(.cl-scope, .cl-window) *,
+:where(.cl-scope, .cl-window) *::before,
+:where(.cl-scope, .cl-window) *::after {
   box-sizing: border-box;
 }
 
-.cl-scope :focus-visible,
-.cl-window :focus-visible {
+:where(.cl-scope, .cl-window) :focus-visible {
   outline: 2px solid var(--accent-ring);
   outline-offset: 2px;
 }
 
-.cl-scope button,
-.cl-scope input,
-.cl-scope select,
-.cl-scope textarea,
-.cl-window button,
-.cl-window input,
-.cl-window select,
-.cl-window textarea {
+:where(.cl-scope, .cl-window) :where(button, input, select, textarea) {
   font: inherit;
   color: inherit;
 }
@@ -2222,7 +2211,8 @@ button.cl-tag:hover { background: var(--surface-3); color: var(--text-primary); 
 /* 细滚动条（原项目完全隐藏滚动条，需要时可加此类） */
 .cl-scroll { overflow-y: auto; scrollbar-width: thin; scrollbar-color: transparent transparent; }
 .cl-scroll:hover { scrollbar-color: var(--surface-4) transparent; }
-.cl-scroll::-webkit-scrollbar { width: 6px; }
+.cl-scroll::-webkit-scrollbar { width: 5px; height: 5px; }
+.cl-scroll::-webkit-scrollbar-button { display: none; width: 0; height: 0; }
 .cl-scroll::-webkit-scrollbar-thumb { border-radius: 3px; background: transparent; }
 .cl-scroll:hover::-webkit-scrollbar-thumb { background: var(--surface-4); }
 

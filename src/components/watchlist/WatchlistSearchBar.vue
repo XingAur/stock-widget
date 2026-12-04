@@ -66,8 +66,11 @@
         @mouseenter="activeIndex = idx"
         @mousedown.prevent="$emit('select', item.code)"
       >
-        <span class="cl-search__name search-name">{{ item.name }}</span>
-        <span class="cl-search__code search-code">{{ item.code }}</span>
+        <span class="cl-search__name search-name">
+          <span>{{ item.name }}</span>
+          <span v-if="item.tag" class="search-item-tag">{{ item.tag }}</span>
+        </span>
+        <span class="cl-search__code search-code">{{ item.sub || item.code }}</span>
       </button>
     </div>
   </div>
@@ -89,7 +92,7 @@ const props = withDefaults(defineProps<{
   showResults: boolean
   searching?: boolean
   searchedOnce?: boolean
-  results: { code: string; name: string }[]
+  results: { code: string; name: string; tag?: string; sub?: string }[]
 }>(), {
   searching: false,
   searchedOnce: false
@@ -191,5 +194,23 @@ function handleKeydown(event: KeyboardEvent) {
 .search-clear-btn svg {
   width: 11px;
   height: 11px;
+}
+
+.search-name {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+}
+
+.search-item-tag {
+  flex: 0 0 auto;
+  padding: 0 4px;
+  border-radius: var(--radius-xs);
+  background: var(--accent-soft);
+  color: var(--accent-text);
+  font-size: var(--fs-2xs);
+  line-height: 14px;
+  font-weight: 700;
 }
 </style>

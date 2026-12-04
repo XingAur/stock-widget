@@ -63,7 +63,7 @@ export interface SearchResult {
   market: string
 }
 
-export type AssetType = 'stock' | 'fund' | 'market'
+export type AssetType = 'stock' | 'fund' | 'us' | 'crypto' | 'market'
 
 export type MarketKey = 'cn' | 'hk' | 'us' | 'world' | 'sectors' | 'industry-sectors' | 'us-sectors'
 

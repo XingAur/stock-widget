@@ -1,5 +1,7 @@
+import { ASSET_MODULE_OPTIONS } from '../utils/assets'
+import type { CryptoMarketType } from '../api/globalAssets'
 import { defineStore } from 'pinia'
-import { ref, watch } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { readPersistedState, updatePersistedSlice } from '../utils/persistence'
 import { applyCooloveTheme } from '../coolove-ui/useCooloveTheme'
 import { applyNativeGlass, type NativeGlassMode } from '../coolove-ui/nativeGlass'
@@ -12,6 +14,8 @@ import {
 const SETTINGS_STORAGE_KEY = 'settings'
 
 export type ThemeMode = 'dark' | 'light' | 'custom'
+export type OverseasProxyMode = 'system' | 'custom' | 'direct'
+export type TrendColorMode = 'auto' | 'cn' | 'intl'
 
 export interface Settings {
   alwaysOnTop: boolean
@@ -22,6 +26,9 @@ export interface Settings {
   customBgColor: string
   customFontColor: string
   fontFamily: string
+  enableUsStocks: boolean
+  enableBinanceSpot: boolean
+  enableBinanceFutures: boolean
   showIndices: boolean
   showSparklines: boolean
   /** 系统毛玻璃（Windows Acrylic / Mica / Blur）；off 为只用 CSS 半透明 */
@@ -29,6 +36,11 @@ export interface Settings {
   /** 全局快捷键：打开 / 隐藏窗口；空字符串表示停用 */
   showShortcut: string
   hideShortcut: string
+  /** 海外行情代理（币安等海外接口）：system 跟随系统代理 / custom 自定义 / direct 直连 */
+  overseasProxyMode: OverseasProxyMode
+  overseasProxyUrl: string
+  /** 涨跌配色：auto（A股/基金红涨绿跌，美股/币安绿涨红跌）/ cn（全部红涨绿跌）/ intl（全部绿涨红跌） */
+  trendColorMode: TrendColorMode
 }
 
 export const FONT_OPTIONS = [
@@ -49,15 +61,23 @@ export const DEFAULT_SETTINGS: Settings = {
   customBgColor: '#1f2937',
   customFontColor: '#ffffff',
   fontFamily: FONT_OPTIONS[0].value,
+  enableUsStocks: false,
+  enableBinanceSpot: false,
+  enableBinanceFutures: false,
   showIndices: true,
   showSparklines: true,
   nativeGlass: 'off',
   showShortcut: DEFAULT_SHOW_SHORTCUT,
-  hideShortcut: DEFAULT_HIDE_SHORTCUT
+  hideShortcut: DEFAULT_HIDE_SHORTCUT,
+  overseasProxyMode: 'system',
+  overseasProxyUrl: '',
+  trendColorMode: 'auto'
 }
 
 const THEME_MODES: ThemeMode[] = ['dark', 'light', 'custom']
 const GLASS_MODES: NativeGlassMode[] = ['off', 'auto', 'acrylic', 'mica', 'blur']
+const PROXY_MODES: OverseasProxyMode[] = ['system', 'custom', 'direct']
+const TREND_MODES: TrendColorMode[] = ['auto', 'cn', 'intl']
 const HEX_COLOR_PATTERN = /^#[0-9a-fA-F]{6}$/
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -113,18 +133,41 @@ export function sanitizeSettings(value: unknown): Settings {
     customBgColor: sanitizeHexColor(stored.customBgColor, DEFAULT_SETTINGS.customBgColor),
     customFontColor: sanitizeHexColor(stored.customFontColor, DEFAULT_SETTINGS.customFontColor),
     fontFamily: sanitizeFontFamily(stored.fontFamily),
+    enableUsStocks: stored.enableUsStocks === true,
+    enableBinanceSpot: stored.enableBinanceSpot === true,
+    enableBinanceFutures: stored.enableBinanceFutures === true,
     showIndices: sanitizeBoolean(stored.showIndices, DEFAULT_SETTINGS.showIndices),
     showSparklines: sanitizeBoolean(stored.showSparklines, DEFAULT_SETTINGS.showSparklines),
     nativeGlass: GLASS_MODES.includes(stored.nativeGlass as NativeGlassMode)
       ? stored.nativeGlass as NativeGlassMode
       : DEFAULT_SETTINGS.nativeGlass,
     showShortcut,
-    hideShortcut
+    hideShortcut,
+    overseasProxyMode: PROXY_MODES.includes(stored.overseasProxyMode as OverseasProxyMode)
+      ? stored.overseasProxyMode as OverseasProxyMode
+      : DEFAULT_SETTINGS.overseasProxyMode,
+    overseasProxyUrl: typeof stored.overseasProxyUrl === 'string'
+      ? stored.overseasProxyUrl.trim()
+      : DEFAULT_SETTINGS.overseasProxyUrl,
+    trendColorMode: TREND_MODES.includes(stored.trendColorMode as TrendColorMode)
+      ? stored.trendColorMode as TrendColorMode
+      : DEFAULT_SETTINGS.trendColorMode
   }
 }
 
 export const useSettingsStore = defineStore('settings', () => {
   const settings = ref<Settings>({ ...DEFAULT_SETTINGS })
+  const cryptoMarkets = computed(() => {
+    const markets: CryptoMarketType[] = []
+    if (settings.value.enableBinanceSpot) markets.push('spot')
+    if (settings.value.enableBinanceFutures) markets.push('um')
+    return markets
+  })
+  const enabledModules = computed(() => ASSET_MODULE_OPTIONS.filter(({ type }) => {
+    if (type === 'us') return settings.value.enableUsStocks
+    if (type === 'crypto') return cryptoMarkets.value.length > 0
+    return true
+  }))
   const hasLoaded = ref(false)
   /** 系统毛玻璃已经打开（设置了且系统支持） */
   const glassActive = ref(false)
@@ -165,14 +208,26 @@ export const useSettingsStore = defineStore('settings', () => {
     void syncNativeGlass()
   }
 
+  const activeTrend = ref<'cn' | 'intl'>('cn')
+
+  function setResolvedTrend(trend: 'cn' | 'intl') {
+    if (activeTrend.value === trend) return
+    activeTrend.value = trend
+    applySettings()
+  }
+
   function applySettings() {
     // 主题、透明度、自定义配色统一交给 coolove-ui：派生色（卡片、边框、次要文字、浮层底色）由 CSS 计算
+    const trend = settings.value.trendColorMode === 'auto'
+      ? activeTrend.value
+      : settings.value.trendColorMode
     applyCooloveTheme({
       theme: settings.value.theme,
       opacity: settings.value.backgroundOpacity,
       customBg: settings.value.customBgColor,
       customFg: settings.value.customFontColor,
       fontFamily: settings.value.fontFamily,
+      trend,
       glass: glassActive.value ? 'native' : 'css'
     })
   }
@@ -206,11 +261,14 @@ export const useSettingsStore = defineStore('settings', () => {
   }
 
   return {
+    cryptoMarkets,
+    enabledModules,
     settings,
     glassActive,
     load,
     save: () => updatePersistedSlice('settings', { ...settings.value }),
     updateSettings,
+    setResolvedTrend,
     reset
   }
 })

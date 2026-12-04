@@ -69,9 +69,9 @@
         <line class="cl-chart__hover hover-line" :x1="klineHover.x" :x2="klineHover.x" :y1="CHART_PADDING.top" :y2="klineChartModel.viewHeight - CHART_PADDING.bottom" />
         <line class="cl-chart__hover hover-line" :x1="CHART_PADDING.left" :x2="klineChartModel.viewWidth - CHART_PADDING.right" :y1="klineHover.closeY" :y2="klineHover.closeY" />
         <circle class="cl-chart__point hover-point latest" :cx="klineHover.x" :cy="klineHover.closeY" r="3.4" />
-        <rect class="cl-chart__tag hover-price-bg" x="2" :y="klineHover.closeY - 12" width="54" height="24" rx="6" />
-        <text class="cl-chart__tag-text hover-label-text" x="29" :y="klineHover.closeY + 4" text-anchor="middle">
-          {{ klineHover.close.toFixed(2) }}
+        <rect class="cl-chart__tag hover-price-bg" x="2" :y="klineHover.closeY - 12" width="60" height="24" rx="6" />
+        <text class="cl-chart__tag-text hover-label-text" x="32" :y="klineHover.closeY + 4" text-anchor="middle">
+          {{ displayPrice(klineHover.close) }}
         </text>
         <rect
           class="cl-chart__tag cl-chart__tag--muted hover-time-bg"
@@ -120,56 +120,56 @@
           <span class="tooltip-dot tooltip-dot-kline tooltip-dot-placeholder"></span>
           <span class="tooltip-label">开盘</span>
         </div>
-        <strong class="tooltip-value">{{ formatPrice(klineHover.open) }}</strong>
+        <strong class="tooltip-value">{{ displayPrice(klineHover.open) }}</strong>
       </div>
       <div class="cl-tooltip-card__row chart-tooltip-row chart-tooltip-row-kline">
         <div class="tooltip-key-kline">
           <span class="tooltip-dot tooltip-dot-kline tooltip-dot-placeholder"></span>
           <span class="tooltip-label">收盘</span>
         </div>
-        <strong class="tooltip-value">{{ formatPrice(klineHover.close) }}</strong>
+        <strong class="tooltip-value">{{ displayPrice(klineHover.close) }}</strong>
       </div>
       <div class="cl-tooltip-card__row chart-tooltip-row chart-tooltip-row-kline">
         <div class="tooltip-key-kline">
           <span class="tooltip-dot tooltip-dot-kline tooltip-dot-placeholder"></span>
           <span class="tooltip-label">最低</span>
         </div>
-        <strong class="tooltip-value">{{ formatPrice(klineHover.low) }}</strong>
+        <strong class="tooltip-value">{{ displayPrice(klineHover.low) }}</strong>
       </div>
       <div class="cl-tooltip-card__row chart-tooltip-row chart-tooltip-row-kline">
         <div class="tooltip-key-kline">
           <span class="tooltip-dot tooltip-dot-kline tooltip-dot-placeholder"></span>
           <span class="tooltip-label">最高</span>
         </div>
-        <strong class="tooltip-value">{{ formatPrice(klineHover.high) }}</strong>
+        <strong class="tooltip-value">{{ displayPrice(klineHover.high) }}</strong>
       </div>
-      <div v-if="formatMA(klineHover.ma5) !== '--'" class="cl-tooltip-card__row chart-tooltip-row chart-tooltip-row-kline">
+      <div v-if="displayMA(klineHover.ma5) !== '--'" class="cl-tooltip-card__row chart-tooltip-row chart-tooltip-row-kline">
         <div class="tooltip-key-kline">
           <span class="tooltip-dot tooltip-dot-kline dot-ma5"></span>
           <span class="tooltip-label">MA5</span>
         </div>
-        <strong class="tooltip-value">{{ formatMA(klineHover.ma5) }}</strong>
+        <strong class="tooltip-value">{{ displayMA(klineHover.ma5) }}</strong>
       </div>
-      <div v-if="formatMA(klineHover.ma10) !== '--'" class="cl-tooltip-card__row chart-tooltip-row chart-tooltip-row-kline">
+      <div v-if="displayMA(klineHover.ma10) !== '--'" class="cl-tooltip-card__row chart-tooltip-row chart-tooltip-row-kline">
         <div class="tooltip-key-kline">
           <span class="tooltip-dot tooltip-dot-kline dot-ma10"></span>
           <span class="tooltip-label">MA10</span>
         </div>
-        <strong class="tooltip-value">{{ formatMA(klineHover.ma10) }}</strong>
+        <strong class="tooltip-value">{{ displayMA(klineHover.ma10) }}</strong>
       </div>
-      <div v-if="formatMA(klineHover.ma20) !== '--'" class="cl-tooltip-card__row chart-tooltip-row chart-tooltip-row-kline">
+      <div v-if="displayMA(klineHover.ma20) !== '--'" class="cl-tooltip-card__row chart-tooltip-row chart-tooltip-row-kline">
         <div class="tooltip-key-kline">
           <span class="tooltip-dot tooltip-dot-kline dot-ma20"></span>
           <span class="tooltip-label">MA20</span>
         </div>
-        <strong class="tooltip-value">{{ formatMA(klineHover.ma20) }}</strong>
+        <strong class="tooltip-value">{{ displayMA(klineHover.ma20) }}</strong>
       </div>
-      <div v-if="formatMA(klineHover.ma30) !== '--'" class="cl-tooltip-card__row chart-tooltip-row chart-tooltip-row-kline">
+      <div v-if="displayMA(klineHover.ma30) !== '--'" class="cl-tooltip-card__row chart-tooltip-row chart-tooltip-row-kline">
         <div class="tooltip-key-kline">
           <span class="tooltip-dot tooltip-dot-kline dot-ma30"></span>
           <span class="tooltip-label">MA30</span>
         </div>
-        <strong class="tooltip-value">{{ formatMA(klineHover.ma30) }}</strong>
+        <strong class="tooltip-value">{{ displayMA(klineHover.ma30) }}</strong>
       </div>
     </div>
   </div>
@@ -257,7 +257,17 @@ const props = defineProps<{
   tabLabel: string
   points: KlinePoint[]
   viewport?: KlineViewport
+  priceFormatter?: (value: number) => string
 }>()
+
+function displayPrice(value: number): string {
+  return props.priceFormatter ? props.priceFormatter(value) : formatPrice(value)
+}
+
+function displayMA(value: number): string {
+  if (Number.isNaN(value)) return '--'
+  return props.priceFormatter ? props.priceFormatter(value) : formatMA(value)
+}
 
 const emit = defineEmits<{
   'update:viewport': [viewport: KlineViewport | undefined]
@@ -353,7 +363,7 @@ const klineChartModel = computed<KlineChartModel | null>(() => {
     ma10Path: createPolyline(ma10, minPrice, maxPrice, width, height),
     ma20Path: createPolyline(ma20, minPrice, maxPrice, width, height),
     ma30Path: createPolyline(ma30, minPrice, maxPrice, width, height),
-    yTicks: createYTicks(minPrice, maxPrice, yTickCount, height),
+    yTicks: createYTicks(minPrice, maxPrice, yTickCount, height, props.priceFormatter),
     xTicks: createXTicks(points.map((point) => point.time), width < 440 ? 2 : 3, width)
   }
 })

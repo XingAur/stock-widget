@@ -2,6 +2,7 @@
 #![allow(clippy::items_after_test_module)]
 
 mod app_log;
+mod binance;
 mod codes;
 mod eastmoney;
 mod fund;
@@ -16,6 +17,7 @@ mod stock_profile;
 mod tencent;
 mod update_guard;
 mod updates;
+mod us_stock;
 mod window_state;
 
 #[cfg(test)]
@@ -72,6 +74,11 @@ fn persist_app_state(app: AppHandle, state: String) -> AppResult<()> {
 #[tauri::command]
 fn load_app_state(app: AppHandle) -> AppResult<Option<String>> {
     Ok(read_state_file(&app, APP_STATE_FILE))
+}
+
+#[tauri::command]
+fn set_overseas_proxy(mode: String, url: String) -> AppResult<()> {
+    http::configure_overseas_proxy(&mode, &url)
 }
 
 #[tauri::command]
@@ -1123,8 +1130,17 @@ fn main() {
             set_auto_start,
             persist_app_state,
             load_app_state,
+            set_overseas_proxy,
             fetch_stocks,
             search_stock,
+            binance::search_crypto,
+            binance::fetch_crypto_quotes,
+            binance::fetch_crypto_klines,
+            binance::fetch_crypto_depth,
+            us_stock::search_us_stocks,
+            us_stock::fetch_us_stocks,
+            us_stock::fetch_us_minute,
+            us_stock::fetch_us_kline,
             fund_api::search_funds,
             fund_api::fetch_funds,
             fund_api::fetch_fund_history,

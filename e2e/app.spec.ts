@@ -1,5 +1,7 @@
 import { expect, test, type Page } from '@playwright/test'
 import {
+  MOCK_PERSIST_KEY,
+  enableOverseasMarkets,
   installTauriMock,
   simulateAppRestart,
   waitForPersistedState,
@@ -361,7 +363,8 @@ test.describe('详情面板（长时间使用负载优化）', () => {
     await expect.poll(() => page.evaluate(() => (window as any).__e2eState.windowBounds.width)).toBe(313)
     await page.keyboard.press('Escape')
     await page.setViewportSize({ width: 250, height: 544 })
-    await page.locator('.app-title').click()
+    await page.locator('.app-title').click({ button: 'right' })
+    await page.locator('.title-module-item', { hasText: 'A股自选' }).click()
     await expect(page.locator('.stock-sparkline-wrap')).toHaveCount(1)
     await page.locator('.stock-card').first().hover()
     await page.screenshot({ path: 'test-results/compact-250-sparkline.png' })
@@ -379,7 +382,8 @@ test.describe('详情面板（长时间使用负载优化）', () => {
       await page.locator('.market-btn').click()
       await expect(page.locator('.market-view')).toBeVisible()
       await page.locator('.market-globe-btn').click()
-      await page.locator('.app-title').click()
+      await page.locator('.app-title').click({ button: 'right' })
+      await page.locator('.title-module-item', { hasText: 'A股自选' }).click()
       await expect(page.locator('.stock-list')).toBeVisible()
       await page.locator('.traffic-settings').click()
       await expect(page.locator('.settings-dialog')).toBeVisible()
@@ -402,7 +406,8 @@ test.describe('详情面板（长时间使用负载优化）', () => {
       await page.locator('.app-title').click()
       await expect(page.locator('.app-title')).toHaveText('A+Fund Assistant')
       await expect.poll(() => page.evaluate(() => (window as any).__e2eState.windowBounds)).toEqual(original)
-      await page.locator('.app-title').click()
+      await page.locator('.app-title').click({ button: 'right' })
+      await page.locator('.title-module-item', { hasText: 'A股自选' }).click()
     }
   })
 
@@ -746,4 +751,166 @@ test.describe('Codex 回归覆盖（搜索防误加 / 持仓常驻零抖动 / �
     await klineSvg.dispatchEvent('wheel', { deltaY: -120, ctrlKey: true })
     await expect(klineSvg.locator('.k-candle-body')).toHaveCount(64)
   })
+})
+
+test.describe('标题字号与多市场模块（美股 / 币安现货与永续）', () => {
+  test('标题字号紧凑（13px），支持左键四模块循环与右键快速跳转', async ({ page }) => {
+    await enableOverseasMarkets(page, '美股自选', '币安现货', '币安永续合约')
+    const title = page.locator('.app-title')
+    await expect(title).toHaveText('A+Stock Assistant')
+    await expect(title).toHaveCSS('font-size', '13px')
+
+    // 左键依次循环：A股 -> 基金 -> 美股 -> 币安 -> A股
+    await title.click()
+    await expect(title).toHaveText('A+Fund Assistant')
+    await title.click()
+    await expect(title).toHaveText('A+US Stock')
+    await expect(page.locator('html')).toHaveAttribute('data-trend', 'intl')
+    await title.click()
+    await expect(title).toHaveText('A+Binance')
+    await expect(page.locator('html')).toHaveAttribute('data-trend', 'intl')
+    await title.click()
+    await expect(title).toHaveText('A+Stock Assistant')
+    await expect(page.locator('html')).toHaveAttribute('data-trend', 'cn')
+
+    // 右键快速跳转菜单
+    await title.click({ button: 'right' })
+    const menu = page.locator('.title-module-menu')
+    await expect(menu).toBeVisible()
+    await menu.locator('.title-module-item', { hasText: '币安行情' }).click()
+    await expect(title).toHaveText('A+Binance')
+    await expect(menu).toHaveCount(0)
+  })
+
+  test('币安模块支持搜索同时显示现货与永续、分别收藏并查看合约详情', async ({ page }) => {
+    await enableOverseasMarkets(page, '币安现货', '币安永续合约')
+    await page.setViewportSize({ width: 920, height: 640 })
+    await page.locator('.app-title').click({ button: 'right' })
+    await page.locator('.title-module-item', { hasText: '币安行情' }).click()
+
+    await expect(page.locator('.stock-card', { hasText: 'BTC/USDT' })).toBeVisible()
+    await expect(page.locator('.stock-card', { hasText: 'BTC 永续' })).toBeVisible()
+
+    // 搜索 SOL，同时列出「现货」与「永续」两条候选
+    const input = page.locator('.search-shell input')
+    await input.fill('SOL')
+    await expect(page.locator('.search-item', { hasText: 'SOL/USDT' })).toBeVisible()
+    await expect(page.locator('.search-item', { hasText: 'SOL 永续' })).toBeVisible()
+
+    await page.locator('.search-item', { hasText: 'SOL 永续' }).dispatchEvent('mousedown')
+    await expect(page.locator('.stock-card', { hasText: 'SOL 永续' })).toBeVisible()
+
+    // 打开 BTC 永续详情，展示标记价格、资金费率、结算倒计时、五档盘口与 K 线周期
+    await page.locator('.stock-card', { hasText: 'BTC 永续' }).click()
+    const panel = page.locator('.detail-panel')
+    await expect(panel).toBeVisible()
+    await expect(panel).toContainText('币安 U本位永续')
+    await expect(panel).toContainText('标记价格')
+    await expect(panel).toContainText('资金费率')
+    await expect(panel).toContainText('+0.0100%')
+    await expect(panel.locator('.chart-svg-kline .k-candle-body')).toHaveCount(30)
+
+    await panel.locator('.tab-btn', { hasText: '1时' }).click()
+    await expect(panel.locator('.chart-svg-kline .k-candle-body')).toHaveCount(30)
+  })
+
+  test('美股模块支持搜索添加与详情盘后参考展示', async ({ page }) => {
+    await enableOverseasMarkets(page, '美股自选')
+    await page.setViewportSize({ width: 920, height: 640 })
+    await page.locator('.app-title').click({ button: 'right' })
+    await page.locator('.title-module-item', { hasText: '美股自选' }).click()
+
+    await expect(page.locator('.stock-card', { hasText: '英伟达' })).toBeVisible()
+    await expect(page.locator('.stock-card', { hasText: '纳指100ETF' })).toBeVisible()
+
+    const input = page.locator('.search-shell input')
+    await input.fill('TSLA')
+    await expect(page.locator('.search-item', { hasText: '特斯拉' })).toBeVisible()
+    await page.locator('.search-item', { hasText: '特斯拉' }).dispatchEvent('mousedown')
+    await expect(page.locator('.stock-card', { hasText: '特斯拉' })).toBeVisible()
+
+    await page.locator('.stock-card', { hasText: '英伟达' }).click()
+    const panel = page.locator('.detail-panel')
+    await expect(panel).toBeVisible()
+    await expect(panel).toContainText('$138.60')
+    await expect(panel.locator('.extended-strip')).toContainText('盘后')
+    await expect(panel.locator('.extended-strip')).toContainText('$139.25')
+
+    await panel.locator('.tab-btn', { hasText: '日K' }).click()
+    await expect(panel.locator('.chart-svg-kline .k-candle-body')).toHaveCount(30)
+  })
+
+  test('设置中支持配置海外行情代理与涨跌配色模式', async ({ page }) => {
+    await page.locator('.traffic-settings').click()
+    const dialog = page.locator('.settings-dialog')
+    await expect(dialog).toBeVisible()
+
+    // 切换涨跌配色为始终绿涨红跌
+    await dialog.getByLabel('涨跌配色').selectOption('intl')
+    await expect(page.locator('html')).toHaveAttribute('data-trend', 'intl')
+
+    await dialog.getByRole('checkbox', { name: '币安现货' }).check()
+    // 切换海外代理为自定义并应用
+    await dialog.getByLabel('海外行情代理模式').selectOption('custom')
+    await dialog.getByLabel('自定义代理地址').fill('http://127.0.0.1:7890')
+    await dialog.getByRole('button', { name: '应用' }).click()
+    await expect(dialog).toContainText('海外代理配置已生效')
+
+    const proxyCalls = await page.evaluate(() => (window as any).__e2eState.proxyCalls || [])
+    expect(proxyCalls.some((item: any) => item.mode === 'custom' && item.url === 'http://127.0.0.1:7890')).toBe(true)
+  })
+})
+
+test('旧配置停留在币安时默认回到 A 股，两类海外入口及请求均关闭', async ({ page }) => {
+  await page.evaluate(key => localStorage.setItem(key, JSON.stringify({
+    schemaVersion: 2, revision: 100, activeAssetType: 'crypto', cryptoWatchList: ['bn-um:ETHUSDT']
+  })), MOCK_PERSIST_KEY)
+  await simulateAppRestart(page)
+  const title = page.locator('.app-title')
+  await expect(title).toHaveText('A+Stock Assistant')
+  await title.click()
+  await expect(title).toHaveText('A+Fund Assistant')
+  await title.click()
+  await expect(title).toHaveText('A+Stock Assistant')
+  await title.click({ button: 'right' })
+  await expect(page.getByRole('menuitemradio')).toHaveCount(2)
+  await page.keyboard.press('Escape')
+  await page.getByRole('button', { name: '打开设置' }).click()
+  for (const name of ['美股自选', '币安现货', '币安永续合约']) {
+    await expect(page.getByRole('checkbox', { name, exact: true })).not.toBeChecked()
+  }
+  const calls: string[] = await page.evaluate(() => (window as any).__e2eState.calls)
+  expect(calls.filter(cmd => /^(fetch|search)_(us_|crypto)/.test(cmd))).toEqual([])
+})
+
+test('单开币安现货时搜索和刷新只查现货，关闭后保留自选', async ({ page }) => {
+  await page.setViewportSize({ width: 920, height: 640 })
+  await enableOverseasMarkets(page, '币安现货')
+  const title = page.locator('.app-title')
+  await title.click({ button: 'right' })
+  await expect(page.getByRole('menuitemradio', { name: '美股自选' })).toHaveCount(0)
+  await page.getByRole('menuitemradio', { name: '币安行情' }).click()
+  await expect(page.locator('.stock-card')).toHaveCount(2)
+  const input = page.getByRole('combobox')
+  await input.fill('SOL')
+  await expect(page.getByRole('option')).toHaveCount(1)
+  await page.getByRole('option', { name: /SOL/ }).click()
+  await expect(page.locator('.stock-card', { hasText: 'SOL/USDT' })).toBeVisible()
+  await page.getByRole('button', { name: '刷新行情' }).click()
+  const requests = await page.evaluate(() => (window as any).__e2eState.cryptoRequests)
+  expect(requests.find((r: any) => r.cmd === 'search_crypto').markets).toEqual(['spot'])
+  expect(JSON.stringify(requests)).not.toContain('bn-um:')
+  await waitForPersistedState(page, state => state.activeAssetType === 'crypto' && (state.settings as any)?.enableBinanceSpot && (state.cryptoWatchList as string[])?.includes('bn-spot:SOLUSDT'))
+  await simulateAppRestart(page)
+  await expect(title).toHaveText('A+Binance')
+  await page.locator('.stock-card', { hasText: 'SOL/USDT' }).click()
+  await expect(page.locator('.detail-panel')).toBeVisible()
+  await page.getByRole('button', { name: '打开设置' }).click()
+  await page.getByRole('checkbox', { name: '币安现货' }).uncheck()
+  await page.getByRole('button', { name: '关闭设置' }).click()
+  await expect(title).toHaveText('A+Stock Assistant')
+  await expect(page.locator('.detail-panel')).toHaveCount(0)
+  const saved = await waitForPersistedState(page, state => state.activeAssetType === 'stock' && (state.settings as any)?.enableBinanceSpot === false)
+  expect(saved.cryptoWatchList).toContain('bn-spot:SOLUSDT')
+  expect(saved.cryptoWatchList).toContain('bn-um:BTCUSDT')
 })

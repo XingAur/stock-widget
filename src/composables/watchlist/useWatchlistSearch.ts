@@ -1,14 +1,15 @@
 import { onUnmounted, ref, watch, type Ref } from 'vue'
-import { searchFunds, searchStock, type AssetType, type FundSearchResult, type SearchResult } from '../../api/stock'
+import { searchFunds, searchStock, type AssetType } from '../../api/stock'
 import type { SearchNotice } from '../../components/watchlist/WatchlistSearchBar.vue'
 import { logError } from '../../utils/logger'
 
-type SearchItem = SearchResult | FundSearchResult
+type SearchItem = { code: string; name: string; tag?: string; sub?: string }
 
 export function useWatchlistSearch(options: {
   getAssetType: () => AssetType
   addAsset: (assetType: AssetType, code: string) => Promise<boolean>
   hasAsset: (assetType: AssetType, code: string) => boolean
+  lookup?: (query: string) => Promise<SearchItem[]>
   listRef: Ref<HTMLElement | null>
 }) {
   const query = ref('')
@@ -23,6 +24,7 @@ export function useWatchlistSearch(options: {
   let blurTimer: ReturnType<typeof setTimeout> | null = null
   let noticeTimer: ReturnType<typeof setTimeout> | null = null
   let activeSearchRequest = 0
+  let submitAfterSearch = false
 
   function clearNotice() {
     notice.value = null
@@ -72,6 +74,7 @@ export function useWatchlistSearch(options: {
 
   function handleClear() {
     query.value = ''
+    submitAfterSearch = false
     activeSearchRequest += 1
     if (searchTimer) {
       clearTimeout(searchTimer)
@@ -82,8 +85,9 @@ export function useWatchlistSearch(options: {
 
   function handleSearch() {
     const requestId = ++activeSearchRequest
+    submitAfterSearch = false
     if (searchTimer) clearTimeout(searchTimer)
-    if (notice.value?.type === 'danger') {
+    if (notice.value) {
       clearNotice()
     }
     const keyword = query.value.trim()
@@ -92,47 +96,54 @@ export function useWatchlistSearch(options: {
       return
     }
 
-    const assetType = options.getAssetType()
     results.value = []
     resultsQuery.value = ''
     showResults.value = true
     searching.value = true
     searchedOnce.value = false
 
-    searchTimer = setTimeout(async () => {
-      searchTimer = null
-      try {
-        const nextResults = assetType === 'stock'
-          ? await searchStock(keyword)
-          : await searchFunds(keyword)
-
-        if (requestId !== activeSearchRequest || keyword !== query.value.trim()) return
-        results.value = nextResults
-        resultsQuery.value = keyword
-        searchedOnce.value = true
-        showResults.value = true
-      } catch (error) {
-        if (requestId !== activeSearchRequest) return
-        logError('搜索标的失败', error)
-        results.value = []
-        resultsQuery.value = ''
-        searchedOnce.value = true
-        showNotice('danger', '搜索失败，请稍后重试')
-      } finally {
-        if (requestId === activeSearchRequest) {
-          searching.value = false
-        }
-      }
-    }, 220)
+    searchTimer = setTimeout(() => { void runSearch(keyword, requestId) }, 220)
   }
 
-  async function handleSelect(code: string) {
+  async function runSearch(keyword: string, requestId: number) {
+    searchTimer = null
+    try {
+      const lookup = options.lookup ?? (options.getAssetType() === 'stock' ? searchStock : searchFunds)
+      const nextResults = await lookup(keyword)
+      if (requestId !== activeSearchRequest || keyword !== query.value.trim()) return
+      results.value = nextResults
+      resultsQuery.value = keyword
+      searchedOnce.value = true
+      if (submitAfterSearch) {
+        await addSelection(nextResults[0]?.code ?? keyword)
+      }
+    } catch (error) {
+      if (requestId !== activeSearchRequest) return
+      logError('搜索标的失败', error)
+      searchedOnce.value = true
+      showNotice('danger', '搜索失败，请稍后重试')
+    } finally {
+      if (requestId === activeSearchRequest) {
+        searching.value = false
+        submitAfterSearch = false
+      }
+    }
+  }
+
+  function handleSelect(code: string) {
+    if (resultsQuery.value === query.value.trim() && results.value.some((item) => item.code === code)) {
+      void addSelection(code)
+    }
+  }
+
+  async function addSelection(code: string) {
     if (searchTimer) {
       clearTimeout(searchTimer)
       searchTimer = null
     }
     const requestId = ++activeSearchRequest
     const assetType = options.getAssetType()
+    resetResults()
     const alreadyExists = options.hasAsset(assetType, code)
     const succeeded = await options.addAsset(assetType, code)
     if (requestId !== activeSearchRequest) return
@@ -141,7 +152,9 @@ export function useWatchlistSearch(options: {
     resetResults()
 
     if (!succeeded) {
-      showNotice('danger', assetType === 'stock' ? '未找到该股票，添加失败' : '未找到该场外基金，添加失败')
+      showNotice('danger', assetType === 'crypto' ? '添加失败，请检查交易对或网络' :
+        assetType === 'us' ? '未找到该美股，添加失败' :
+        assetType === 'stock' ? '未找到该股票，添加失败' : '未找到该场外基金，添加失败')
       return
     }
 
@@ -150,7 +163,11 @@ export function useWatchlistSearch(options: {
       return
     }
 
-    clearNotice()
+    if (assetType === 'crypto' || assetType === 'us') {
+      showNotice('success', assetType === 'crypto' ? '已加入币安自选' : '已加入美股自选')
+    } else {
+      clearNotice()
+    }
     options.listRef.value?.scrollTo({ top: 0, behavior: 'smooth' })
   }
 
@@ -163,11 +180,23 @@ export function useWatchlistSearch(options: {
       const matched = pickedCode && results.value.some((item) => item.code === pickedCode)
         ? pickedCode
         : results.value[0].code
-      void handleSelect(matched)
+      handleSelect(matched)
       return
     }
 
-    void handleSelect(directCode)
+    if (options.lookup) {
+      if (!searching.value && resultsQuery.value === directCode) {
+        void addSelection(directCode)
+      } else if (searching.value) {
+        submitAfterSearch = true
+        if (searchTimer) {
+          clearTimeout(searchTimer)
+          void runSearch(directCode, activeSearchRequest)
+        }
+      }
+      return
+    }
+    void addSelection(directCode)
   }
 
   watch(options.getAssetType, handleSearch, { flush: 'sync' })

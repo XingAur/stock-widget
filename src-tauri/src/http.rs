@@ -1,5 +1,8 @@
-use reqwest::{header, Client, RequestBuilder};
-use std::{sync::OnceLock, time::Duration};
+use reqwest::{header, Client, Proxy, RequestBuilder};
+use std::{
+    sync::{OnceLock, RwLock},
+    time::Duration,
+};
 
 type HttpResult<T> = Result<T, String>;
 
@@ -8,8 +11,16 @@ pub(crate) const USER_AGENT: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) A
 
 static HTTP_CLIENT: OnceLock<HttpResult<Client>> = OnceLock::new();
 
-/// 所有应用内 HTTP 请求共用直连客户端，包括行情、搜索、基金、更新检查和下载。
-/// 禁用系统代理及 HTTP(S)_PROXY / ALL_PROXY 环境代理，不做代理回退。
+#[derive(Clone, Debug)]
+struct OverseasProxyState {
+    mode: String,
+    url: String,
+    client: Option<Client>,
+}
+
+static OVERSEAS_CLIENT: OnceLock<RwLock<OverseasProxyState>> = OnceLock::new();
+
+/// 国内行情共用直连客户端（A股、基金、更新检查与下载），禁用代理避免国内源被代理干扰。
 pub(crate) fn http_client() -> HttpResult<&'static Client> {
     match HTTP_CLIENT.get_or_init(|| {
         Client::builder()
@@ -24,6 +35,71 @@ pub(crate) fn http_client() -> HttpResult<&'static Client> {
         Ok(client) => Ok(client),
         Err(error) => Err(error.clone()),
     }
+}
+
+fn build_overseas_client(mode: &str, proxy_url: &str) -> HttpResult<Client> {
+    let mut builder = Client::builder()
+        .connect_timeout(Duration::from_secs(8))
+        .timeout(Duration::from_secs(15))
+        .pool_idle_timeout(Duration::from_secs(90))
+        .tcp_keepalive(Duration::from_secs(30));
+
+    match mode {
+        "direct" => {
+            builder = builder.no_proxy();
+        }
+        "custom" => {
+            let trimmed = proxy_url.trim();
+            if trimmed.is_empty() {
+                return Err("自定义代理地址不能为空".to_string());
+            }
+            let proxy = Proxy::all(trimmed)
+                .map_err(|error| format!("代理地址无效（{trimmed}）：{error}"))?;
+            builder = builder.no_proxy().proxy(proxy);
+        }
+        _ => {
+            // 默认 "system"：沿用 Windows 系统代理或环境变量（HTTP_PROXY / HTTPS_PROXY）
+        }
+    }
+
+    builder
+        .build()
+        .map_err(|error| format!("初始化海外行情客户端失败：{error}"))
+}
+
+fn overseas_store() -> &'static RwLock<OverseasProxyState> {
+    OVERSEAS_CLIENT.get_or_init(|| {
+        RwLock::new(OverseasProxyState {
+            mode: "system".to_string(),
+            url: String::new(),
+            client: build_overseas_client("system", "").ok(),
+        })
+    })
+}
+
+pub(crate) fn configure_overseas_proxy(mode: &str, proxy_url: &str) -> HttpResult<()> {
+    let normalized_mode = match mode {
+        "direct" | "custom" | "system" => mode,
+        _ => "system",
+    };
+    let client = build_overseas_client(normalized_mode, proxy_url)?;
+    let mut guard = overseas_store()
+        .write()
+        .map_err(|_| "更新代理配置失败：锁被污染".to_string())?;
+    guard.mode = normalized_mode.to_string();
+    guard.url = proxy_url.trim().to_string();
+    guard.client = Some(client);
+    Ok(())
+}
+
+fn overseas_http_client() -> HttpResult<Client> {
+    let guard = overseas_store()
+        .read()
+        .map_err(|_| "读取海外行情客户端失败".to_string())?;
+    if let Some(client) = &guard.client {
+        return Ok(client.clone());
+    }
+    build_overseas_client(&guard.mode, &guard.url)
 }
 
 fn request(url: &str, referer: Option<&str>) -> HttpResult<RequestBuilder> {
@@ -59,6 +135,31 @@ async fn fetch_bytes(url: &str, referer: Option<&str>) -> HttpResult<Vec<u8>> {
         .map_err(|error| format!("读取响应失败 {url}：{error}"))
 }
 
+pub(crate) async fn fetch_overseas_text(url: &str) -> HttpResult<String> {
+    let client = overseas_http_client()?;
+    let response = client
+        .get(url)
+        .header(header::USER_AGENT, USER_AGENT)
+        .header(header::ACCEPT, "application/json")
+        .send()
+        .await
+        .map_err(|error| {
+            let kind = if error.is_timeout() {
+                "超时"
+            } else {
+                "失败"
+            };
+            format!("请求海外行情{kind}（可在设置中检查代理）：{error}")
+        })?
+        .error_for_status()
+        .map_err(|error| format!("海外行情服务返回错误 {url}：{error}"))?;
+    let bytes = response
+        .bytes()
+        .await
+        .map_err(|error| format!("读取海外响应失败 {url}：{error}"))?;
+    Ok(decode_utf8_text(&bytes))
+}
+
 pub(crate) fn decode_utf8_text(bytes: &[u8]) -> String {
     let (text, _, _) = encoding_rs::UTF_8.decode(bytes);
     text.into_owned()
@@ -76,25 +177,16 @@ pub(crate) async fn fetch_text_gbk(url: &str, referer: Option<&str>) -> HttpResu
 }
 
 #[cfg(test)]
-mod network_tests {
+mod tests {
     use super::*;
 
-    #[tokio::test]
-    #[ignore = "手动联网诊断，可在子进程中设置无效代理验证直连；CI 不依赖外部服务"]
-    async fn live_direct_requests() {
-        let url = "https://push2.eastmoney.com/api/qt/clist/get?pn=1&pz=100&po=1&np=1&fltt=2&invt=2&fid=f62&fs=m:90+t:2&fields=f2,f3,f4,f12,f14,f104,f105,f124";
-        let text = fetch_text(url, Some("https://quote.eastmoney.com/"))
-            .await
-            .unwrap();
-        let json: serde_json::Value = serde_json::from_str(&text).unwrap();
-        let rows = json["data"]["diff"].as_array().unwrap();
-        assert!(!rows.is_empty());
-        println!("Eastmoney direct: {} rows", rows.len());
-
-        let text = fetch_text_gbk("https://qt.gtimg.cn/q=sh000001", None)
-            .await
-            .unwrap();
-        assert!(text.contains("v_sh000001="));
-        println!("Tencent direct: valid quote");
+    #[test]
+    fn validates_overseas_proxy_modes() {
+        assert!(configure_overseas_proxy("system", "").is_ok());
+        assert!(configure_overseas_proxy("direct", "").is_ok());
+        assert!(configure_overseas_proxy("custom", "http://127.0.0.1:7890").is_ok());
+        assert!(configure_overseas_proxy("custom", "").is_err());
+        // 恢复默认
+        let _ = configure_overseas_proxy("system", "");
     }
 }

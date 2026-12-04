@@ -1,3 +1,4 @@
+import { useSettingsStore } from './settings'
 import { defineStore } from 'pinia'
 import { computed, ref, watch } from 'vue'
 import {
@@ -66,9 +67,15 @@ function readStoredList(key: string): string[] {
   }
 }
 
+const VALID_ASSET_TYPES: readonly AssetType[] = ['stock', 'fund', 'us', 'crypto', 'market']
+
+function isValidAssetType(value: unknown): value is AssetType {
+  return typeof value === 'string' && VALID_ASSET_TYPES.includes(value as AssetType)
+}
+
 function readStoredAssetType(): AssetType {
   const saved = localStorage.getItem(ACTIVE_ASSET_TYPE_STORAGE_KEY)
-  return saved === 'fund' || saved === 'market' ? saved : 'stock'
+  return isValidAssetType(saved) ? saved : 'stock'
 }
 
 function toStringArray(value: unknown): string[] {
@@ -196,6 +203,7 @@ function getRefreshErrorMessage(error: unknown, fallback: string): string {
 }
 
 export const useStockStore = defineStore('stock', () => {
+  const settingsStore = useSettingsStore()
   const activeAssetType = ref<AssetType>('stock')
   const watchList = ref<string[]>([])
   const fundWatchList = ref<string[]>([])
@@ -270,6 +278,8 @@ export const useStockStore = defineStore('stock', () => {
     updatePersistedSlice('fundLedgers', nextLedgers)
   }, { deep: true })
 
+  watch(() => settingsStore.enabledModules, () => setActiveAssetType(activeAssetType.value), { flush: 'sync' })
+
   watch(activeAssetType, (nextAssetType) => {
     updatePersistedSlice('activeAssetType', nextAssetType)
   })
@@ -291,7 +301,7 @@ export const useStockStore = defineStore('stock', () => {
     stockPositions.value = legacy.stockPositions
     fundPositions.value = legacy.fundPositions
     fundLedgers.value = legacy.fundLedgers
-    activeAssetType.value = legacy.activeAssetType
+    setActiveAssetType(legacy.activeAssetType)
 
     // 旧版本只写 localStorage；确认没有文件状态时把旧数据迁移进文件。
     const shadow = parsePersistedState(localStorage.getItem(PERSIST_SHADOW_KEY))
@@ -302,7 +312,7 @@ export const useStockStore = defineStore('stock', () => {
       updatePersistedSlice('stockPositions', legacy.stockPositions)
       updatePersistedSlice('fundPositions', legacy.fundPositions)
       updatePersistedSlice('fundLedgers', legacy.fundLedgers)
-      updatePersistedSlice('activeAssetType', legacy.activeAssetType)
+      updatePersistedSlice('activeAssetType', activeAssetType.value)
     }
   }
 
@@ -320,9 +330,10 @@ export const useStockStore = defineStore('stock', () => {
     stockPositions.value = pickValidRecordEntries(persisted.stockPositions, isStockPosition)
     fundPositions.value = pickValidRecordEntries(persisted.fundPositions, isFundPosition)
     fundLedgers.value = pickValidRecordEntries(persisted.fundLedgers, isFundLedger)
-    activeAssetType.value = ['fund', 'market'].includes(String(persisted.activeAssetType))
-      ? persisted.activeAssetType as AssetType
-      : 'stock'
+    setActiveAssetType(isValidAssetType(persisted.activeAssetType) ? persisted.activeAssetType : 'stock')
+    if (persisted.activeAssetType && persisted.activeAssetType !== activeAssetType.value) {
+      updatePersistedSlice('activeAssetType', activeAssetType.value)
+    }
   }
 
   async function init() {
@@ -528,7 +539,8 @@ export const useStockStore = defineStore('stock', () => {
   }
 
   function setActiveAssetType(assetType: AssetType) {
-    activeAssetType.value = assetType
+    activeAssetType.value = assetType === 'market' || settingsStore.enabledModules.some((item) => item.type === assetType)
+      ? assetType : 'stock'
   }
 
   async function addStock(code: string): Promise<boolean> {

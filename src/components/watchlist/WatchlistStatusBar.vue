@@ -1,6 +1,7 @@
 <template>
   <div class="cl-statusbar__actions bottom-actions">
     <button
+      v-if="showImport"
       class="cl-iconbtn cl-iconbtn--accent import-btn"
       type="button"
       title="图片导入持仓"
@@ -9,7 +10,7 @@
     >
       <ImagePlus aria-hidden="true" />
     </button>
-    <input ref="fileInput" class="import-file-input" type="file" accept="image/*" hidden @change="$emit('file', $event)" />
+    <input v-if="showImport" ref="fileInput" class="import-file-input" type="file" accept="image/*" hidden @change="$emit('file', $event)" />
     <button
       class="cl-iconbtn cl-iconbtn--accent market-btn"
       type="button"
@@ -49,11 +50,13 @@ const props = withDefaults(defineProps<{
   refreshError: string
   stale: boolean
   loading?: boolean
+  showImport?: boolean
   freshnessLevel: string
   freshnessTitle?: string
   freshnessText: string
 }>(), {
-  loading: false
+  loading: false,
+  showImport: true
 })
 
 const emit = defineEmits<{
