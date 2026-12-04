@@ -47,4 +47,27 @@ describe('modal focus helpers', () => {
     expect(preventDefault).toHaveBeenCalledOnce()
     expect(first.focus).toHaveBeenCalledOnce()
   })
+
+  it('prefers form inputs over close buttons on initial modal focus', () => {
+    const closeBtn = {
+      hidden: false,
+      getAttribute: vi.fn(() => null),
+      matches: (selector: string) => selector === '.cl-close',
+      focus: vi.fn()
+    } as unknown as HTMLElement
+    const input = {
+      hidden: false,
+      getAttribute: vi.fn(() => null),
+      matches: (selector: string) => selector.includes('input'),
+      focus: vi.fn()
+    } as unknown as HTMLElement
+    const container = {
+      querySelectorAll: vi.fn(() => [closeBtn, input])
+    } as unknown as HTMLElement
+
+    focusFirstModalControl(container)
+
+    expect(input.focus).toHaveBeenCalledOnce()
+    expect(closeBtn.focus).not.toHaveBeenCalled()
+  })
 })

@@ -660,3 +660,90 @@ test('旧版研究页恢复到股票自选并保留持仓，A+回归整段标题
   await expect(page.locator('.app-title')).toHaveText('A+Fund Assistant')
   await expect(page.locator('.brand-plus')).toHaveCSS('color', red)
 })
+
+test.describe('Codex 回归覆盖（搜索防误加 / 持仓常驻零抖动 / 失败态可返回 / K线滚轮）', () => {
+  test('修改搜索关键词后立即回车不会误加旧候选', async ({ page }) => {
+    const input = page.locator('.search-shell input')
+    await input.fill('600000')
+    await expect(page.locator('.search-item', { hasText: '浦发银行' })).toBeVisible()
+
+    // 改为新代码后在防抖结束前立即回车，必须提交当前输入的 000001 而不是过期候选 600000
+    await input.fill('000001')
+    await page.keyboard.press('Enter')
+
+    await expect(page.locator('.stock-card', { hasText: '平安银行' })).toBeVisible()
+    await expect(page.locator('.stock-card', { hasText: '浦发银行' })).toHaveCount(0)
+  })
+
+  test('带持仓的卡片常驻展示持仓条，悬浮不挤动下方列表', async ({ page }) => {
+    await page.setViewportSize({ width: 350, height: 520 })
+    await page.evaluate(() => {
+      localStorage.setItem('__e2e_persisted_state__', JSON.stringify({
+        schemaVersion: 2,
+        activeAssetType: 'stock',
+        watchList: ['600000', '000001'],
+        stockPositions: { '600000': { costPrice: 9.5, shares: 100 } }
+      }))
+    })
+    await simulateAppRestart(page)
+
+    const first = page.locator('.stock-card').nth(0)
+    const second = page.locator('.stock-card').nth(1)
+    await expect(first.locator('.position-strip')).toBeVisible()
+
+    const firstBefore = await first.boundingBox()
+    const secondBefore = await second.boundingBox()
+    expect(firstBefore).not.toBeNull()
+    expect(secondBefore).not.toBeNull()
+
+    await first.hover()
+    const firstAfter = await first.boundingBox()
+    const secondAfter = await second.boundingBox()
+    expect(firstAfter!.height).toBeCloseTo(firstBefore!.height, 1)
+    expect(secondAfter!.y).toBeCloseTo(secondBefore!.y, 1)
+  })
+
+  test('股票详情首次加载失败时，窄屏仍提供可点击的关闭按钮', async ({ page }) => {
+    await addStockThroughSearch(page, '600000', '浦发银行')
+    await page.setViewportSize({ width: 350, height: 520 })
+
+    // 模拟详情请求返回空行情
+    await page.evaluate(() => {
+      const internals = (window as unknown as { __TAURI_INTERNALS__: { invoke: (cmd: string, args?: unknown) => Promise<unknown> } }).__TAURI_INTERNALS__
+      const orig = internals.invoke
+      internals.invoke = async (cmd: string, args?: unknown) => {
+        if (cmd === 'fetch_stocks') return []
+        return orig(cmd, args)
+      }
+    })
+
+    await page.locator('.stock-card', { hasText: '浦发银行' }).click()
+    const panel = page.locator('.detail-panel')
+    await expect(panel).toBeVisible()
+    await expect(panel).toContainText('股票详情刷新失败')
+
+    const closeBtn = panel.locator('.detail-close-btn')
+    await expect(closeBtn).toBeVisible()
+    await closeBtn.click()
+    await expect(panel).toHaveCount(0)
+  })
+
+  test('K 线图普通纵向滚轮不触发缩放，Ctrl + 滚轮才缩放', async ({ page }) => {
+    await addStockThroughSearch(page, '600000', '浦发银行')
+    await page.setViewportSize({ width: 900, height: 520 })
+    await page.locator('.stock-card', { hasText: '浦发银行' }).click()
+    await page.locator('.tab-btn', { hasText: '日K' }).click()
+
+    const klineSvg = page.locator('.chart-svg-kline')
+    await expect(klineSvg).toBeVisible()
+    await expect(klineSvg.locator('.k-candle-body')).toHaveCount(80)
+
+    // 普通滚轮不应触发缩放
+    await klineSvg.dispatchEvent('wheel', { deltaY: -120, ctrlKey: false })
+    await expect(klineSvg.locator('.k-candle-body')).toHaveCount(80)
+
+    // Ctrl + 滚轮才缩放 K 线
+    await klineSvg.dispatchEvent('wheel', { deltaY: -120, ctrlKey: true })
+    await expect(klineSvg.locator('.k-candle-body')).toHaveCount(64)
+  })
+})

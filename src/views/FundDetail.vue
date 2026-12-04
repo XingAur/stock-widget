@@ -1,5 +1,5 @@
 <template>
-  <div class="fund-detail-view">
+  <div class="fund-detail-view" @click="closeMoreMenu">
     <div v-if="loading && !quote && history.length === 0" class="cl-empty fund-detail-loading">
       <span class="cl-spinner" />
       <span>基金详情加载中 · {{ code }}</span>
@@ -7,56 +7,41 @@
     </div>
 
     <template v-else>
-      <header class="fund-header">
-        <div class="identity-block">
-          <button class="cl-btn cl-btn--icon cl-btn--sm close-btn" type="button" aria-label="返回基金列表" title="关闭详情" @click="emit('close')"><ArrowLeft aria-hidden="true" /></button>
-          <div class="fund-identity">
-            <div class="identity-line">
-              <h2>{{ fundName }}</h2>
-              <span class="cl-badge cl-badge--accent cl-mono code-chip">{{ code }}</span>
-            </div>
-            <div class="fund-tags">
-              <span class="cl-tag">{{ profile?.fundType || '基金' }}</span>
-              <span class="cl-tag">{{ profile?.riskLevel || '风险等级待更新' }}</span>
-              <span v-if="updatedAt" class="cl-tag">更新 {{ updatedAt }}</span>
-            </div>
-          </div>
-        </div>
-
-        <div class="nav-block">
-          <span class="nav-source" :class="{ estimate: isEstimate }">{{ isEstimate ? '持仓估算' : '已确认净值' }}</span>
-          <div class="nav-line">
-            <strong>{{ formatNav(displayNav) }}</strong>
-            <span :class="profitClass(dayChange)">{{ formatPercent(dayChange, true) }}</span>
-          </div>
-          <small>{{ displayDate || '--' }}</small>
-        </div>
-
-        <div class="cl-stat-grid remote-metrics">
-          <div class="cl-stat cl-stat--compact"><span class="cl-stat__label">近一年</span><strong class="cl-stat__value" :class="profitClass(oneYearReturn)">{{ formatPercent(oneYearReturn, true) }}</strong></div>
-          <div class="cl-stat cl-stat--compact"><span class="cl-stat__label">同类排名</span><strong class="cl-stat__value">{{ rankText }}</strong></div>
-          <div class="cl-stat cl-stat--compact"><span class="cl-stat__label">持仓占比</span><strong class="cl-stat__value">{{ formatPercent(position?.positionPercent) }}</strong></div>
-        </div>
-      </header>
+      <FundQuoteHeader
+        :code="code"
+        :fund-name="fundName"
+        :fund-type="profile?.fundType"
+        :risk-level="profile?.riskLevel"
+        :updated-at="updatedAt"
+        :is-estimate="isEstimate"
+        :display-nav="displayNav"
+        :day-change="dayChange"
+        :display-date="displayDate"
+        :one-year-return="oneYearReturn"
+        :rank-text="rankText"
+        :position-percent="position?.positionPercent"
+        @close="emit('close')"
+      />
 
       <div v-if="pageError" class="cl-alert cl-alert--warning cl-alert--banner page-notice" role="status">{{ pageError }}</div>
 
       <main class="fund-main">
         <section class="visual-panel">
-          <nav class="cl-tabs fund-tabs" role="tablist" aria-label="基金详情页签">
+          <nav ref="tablistRef" class="cl-tabs fund-tabs" role="tablist" aria-label="基金详情页签" @keydown="handleTabsKeydown">
             <button
               v-for="tab in tabs"
               :key="tab.value"
               class="cl-tabs__item"
               role="tab"
               type="button"
+              :tabindex="activeTab === tab.value ? 0 : -1"
               :class="{ active: activeTab === tab.value }"
               :aria-selected="activeTab === tab.value"
               @click="activeTab = tab.value"
             >{{ tab.label }}</button>
           </nav>
 
-          <div class="tab-content">
+          <div class="tab-content cl-scroll">
             <FundRelatedHoldings
               v-if="activeTab === 'related'"
               :allocation="allocation"
@@ -79,106 +64,74 @@
               :range="incomeRange"
               :current-total-profit="position?.totalProfit || 0"
               :loading="loading && !ledger"
-              :error="sectionErrors.income"
+              :error="incomeSectionError"
               @update:range="incomeRange = $event"
             />
           </div>
         </section>
 
-        <aside class="position-panel">
-          <div class="position-title">
-            <div><span class="cl-eyebrow cl-eyebrow--accent">MY POSITION</span><h3>持仓摘要</h3></div>
-            <button class="cl-btn cl-btn--ghost cl-btn--sm records-link" type="button" @click="handleAction('records', $event)">收益明细 <ChevronRight aria-hidden="true" /></button>
-          </div>
-
-          <template v-if="position">
-            <div class="cl-panel hero-position">
-              <span>持有金额</span>
-              <strong>{{ formatMoney(position.currentValue) }}</strong>
-              <small>{{ position.shares.toLocaleString('zh-CN', { maximumFractionDigits: 2 }) }} 份</small>
-            </div>
-            <div class="position-grid">
-              <div><span>持有收益</span><strong :class="profitClass(position.holdingProfit)">{{ formatMoney(position.holdingProfit, true) }}</strong></div>
-              <div><span>收益率</span><strong :class="profitClass(position.holdingProfitPercent)">{{ formatPercent(position.holdingProfitPercent, true) }}</strong></div>
-              <div><span>昨日收益</span><strong :class="profitClass(yesterdayProfit)">{{ yesterdayProfit === null ? '--' : formatMoney(yesterdayProfit, true) }}</strong></div>
-              <div><span>持仓成本</span><strong>{{ position.costNav?.toFixed(4) || '--' }}</strong></div>
-              <div><span>持有天数</span><strong>{{ position.holdingDays }} 天</strong></div>
-              <div><span>已实现</span><strong :class="profitClass(position.realizedProfit)">{{ formatMoney(position.realizedProfit, true) }}</strong></div>
-            </div>
-          </template>
-          <div v-else class="cl-empty no-position">
-            <span class="cl-empty__icon empty-ring">¥</span>
-            <strong class="cl-empty__title">尚未记录持仓</strong>
-            <p class="cl-empty__desc">点击“加仓”或“修改持仓”建立本地账本</p>
-          </div>
-
-          <div class="data-footnote">
-            <span class="cl-dot" :class="isEstimate ? 'cl-dot--warn live' : 'cl-dot--live'" />
-            {{ isEstimate ? '持仓估算仅用于当前展示，不写入收益' : '收益按官方净值更新' }}
-          </div>
-        </aside>
+        <FundPositionSummary
+          :position="position"
+          :yesterday-profit="yesterdayProfit"
+          :is-estimate="isEstimate"
+          @open-records="handleAction('records', $event)"
+        />
       </main>
 
-      <footer class="cl-actionbar fund-actions">
-        <button
-          v-for="action in actions"
-          :key="action.value"
-          class="cl-actionbar__item"
-          type="button"
-          :aria-label="action.label"
-          :aria-expanded="action.value === 'more' ? showMore : undefined"
-          @click="handleAction(action.value, $event)"
-        >
-          <component :is="action.icon" class="fund-action-icon" aria-hidden="true" />
-          <small>{{ action.label }}</small>
-        </button>
-        <div v-if="showMore" class="cl-menu more-menu" role="menu">
-          <button class="cl-menu__item" type="button" role="menuitem" @click="void loadFundDetail(true)">刷新数据</button>
-          <button class="cl-menu__item cl-menu__item--danger danger" type="button" role="menuitem" @click="clearPosition">删除持仓</button>
-        </div>
-      </footer>
+      <FundActionBar
+        :show-more="showMore"
+        @action="handleAction"
+        @refresh="void loadFundDetail(true)"
+        @clear-position="requestClearPosition"
+      />
 
-      <div
-        v-if="activeAction"
-        ref="actionOverlayRef"
-        class="cl-backdrop cl-backdrop--contained action-overlay"
-        tabindex="-1"
-        @click.self="closeAction"
-        @keydown="handleActionOverlayKeydown"
-      >
-        <FundTransactionList
-          v-if="activeAction === 'records'"
-          :ledger="ledger"
-          :fund-name="fundName"
-          :code="code"
-          @close="closeAction"
-          @edit="editTransaction"
-          @delete="deleteTransaction"
-        />
-        <FundPositionDialog
-          v-else
-          :mode="dialogMode"
-          :code="code"
-          :fund-name="fundName"
-          :history="transactionHistory"
-          :current-nav="officialNav"
-          :available-shares="dialogAvailableShares"
-          :average-cost-nav="position?.costNav || null"
-          :current-holding-amount="position?.currentValue || 0"
-          :current-holding-profit="position?.holdingProfit || 0"
-          :initial-transaction="editingTransaction"
-          :minimum-trade-date="ledger?.baseline.date || ''"
-          @close="closeAction"
-          @submit="saveTransaction"
-        />
-      </div>
+      <FundTransactionList
+        :visible="activeAction === 'records'"
+        :ledger="ledger"
+        :fund-name="fundName"
+        :code="code"
+        :return-focus-to="actionTrigger"
+        @close="closeAction"
+        @edit="editTransaction"
+        @delete="requestDeleteTransaction"
+      />
+
+      <FundPositionDialog
+        :visible="Boolean(activeAction && activeAction !== 'records')"
+        :mode="dialogMode"
+        :code="code"
+        :fund-name="fundName"
+        :history="transactionHistory"
+        :current-nav="officialNav"
+        :available-shares="dialogAvailableShares"
+        :average-cost-nav="position?.costNav || null"
+        :current-holding-amount="position?.currentValue || 0"
+        :current-holding-profit="position?.holdingProfit || 0"
+        :initial-transaction="editingTransaction"
+        :minimum-trade-date="ledger?.baseline.date || ''"
+        :submit-error="dialogSubmitError"
+        :return-focus-to="actionTrigger"
+        @close="closeAction"
+        @submit="saveTransaction"
+      />
+
+      <ConfirmDialog
+        :visible="confirmDialog.visible"
+        :title="confirmDialog.title"
+        :message="confirmDialog.message"
+        :return-focus-to="confirmDialog.returnFocusTo"
+        confirm-text="确认删除"
+        danger
+        @confirm="runConfirmAction"
+        @cancel="closeConfirmDialog"
+      />
     </template>
   </div>
 </template>
 
 <script setup lang="ts">
-import { computed, nextTick, ref, watch, type Component } from 'vue'
-import { ArrowLeft, ChevronRight, Ellipsis, History, Minus, Pencil, Plus, X } from 'lucide-vue-next'
+import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
+import { X } from 'lucide-vue-next'
 import {
   fetchFundAllocation,
   fetchFundHistory,
@@ -196,11 +149,14 @@ import { calculateFundRangeReturn, createPerformanceSeries, type FundChartRange 
 import { readFundDetailCache, shouldRefreshFundHistory, writeFundDetailCache } from '../utils/fundCache'
 import { localDateKey, resolveFundDisplayQuote } from '../utils/fundQuote'
 import { deriveFundPosition, type FundPositionView, type FundTransaction, type FundTransactionInput } from '../utils/fundLedger'
-import { focusFirstModalControl, trapModalFocus } from '../utils/modalFocus'
+import ConfirmDialog from '../components/common/ConfirmDialog.vue'
+import FundActionBar, { type FundActionKey } from '../components/fund/FundActionBar.vue'
 import FundIncomeChart from '../components/fund/FundIncomeChart.vue'
 import FundPerformanceChart from '../components/fund/FundPerformanceChart.vue'
-import FundRelatedHoldings from '../components/fund/FundRelatedHoldings.vue'
 import FundPositionDialog from '../components/fund/FundPositionDialog.vue'
+import FundPositionSummary from '../components/fund/FundPositionSummary.vue'
+import FundQuoteHeader from '../components/fund/FundQuoteHeader.vue'
+import FundRelatedHoldings from '../components/fund/FundRelatedHoldings.vue'
 import FundTransactionList from '../components/fund/FundTransactionList.vue'
 
 const props = defineProps<{ code: string }>()
@@ -208,7 +164,6 @@ const emit = defineEmits<{ close: [] }>()
 const stockStore = useStockStore()
 
 type FundTab = 'related' | 'performance' | 'income'
-type FundAction = 'buy' | 'sell' | 'records' | 'adjust' | 'more'
 
 const HISTORY_CACHE_TTL = 6 * 60 * 60 * 1000
 const HISTORY_CACHE_SCOPE = 'history-v2'
@@ -223,13 +178,6 @@ const tabs: Array<{ value: FundTab; label: string }> = [
   { value: 'performance', label: '业绩走势' },
   { value: 'income', label: '我的收益' }
 ]
-const actions: Array<{ value: FundAction; label: string; icon: Component }> = [
-  { value: 'buy', label: '加仓', icon: Plus },
-  { value: 'sell', label: '减仓', icon: Minus },
-  { value: 'records', label: '交易记录', icon: History },
-  { value: 'adjust', label: '修改持仓', icon: Pencil },
-  { value: 'more', label: '更多', icon: Ellipsis }
-]
 
 const quote = ref<FundQuote | null>(null)
 const history = ref<FundNavPoint[]>([])
@@ -238,17 +186,32 @@ const allocation = ref<FundAllocation | null>(null)
 const benchmark = ref<KlinePoint[]>([])
 const loading = ref(false)
 const pageError = ref('')
+const dialogSubmitError = ref('')
 const sectionErrors = ref({ allocation: '', performance: '', income: '' })
 const updatedAt = ref('')
 const activeTab = ref<FundTab>('performance')
 const performanceRange = ref<FundChartRange>('3m')
 const incomeRange = ref<FundChartRange>('3m')
-const activeAction = ref<Exclude<FundAction, 'more'> | null>(null)
+const activeAction = ref<Exclude<FundActionKey, 'more'> | null>(null)
 const editingTransaction = ref<FundTransaction | null>(null)
 const showMore = ref(false)
-const actionOverlayRef = ref<HTMLElement | null>(null)
+const tablistRef = ref<HTMLElement | null>(null)
+const actionTrigger = ref<HTMLElement | null>(null)
+
+const confirmDialog = ref<{
+  visible: boolean
+  title: string
+  message: string
+  onConfirm: (() => void) | null
+  returnFocusTo?: HTMLElement | null
+}>({
+  visible: false,
+  title: '',
+  message: '',
+  onConfirm: null
+})
+
 let requestVersion = 0
-let actionTrigger: HTMLElement | null = null
 
 const ledger = computed(() => stockStore.fundLedgers[props.code] ?? null)
 const latestHistory = computed(() => history.value[history.value.length - 1] ?? null)
@@ -307,15 +270,23 @@ const accountMarketValue = computed(() => Object.entries(stockStore.fundLedgers)
   }
 }, 0))
 
-const position = computed<FundPositionView | null>(() => {
-  if (!ledger.value || !displayNav.value || displayNav.value <= 0) return null
+const positionResult = computed<{ view: FundPositionView | null; error: string }>(() => {
+  if (!ledger.value || !displayNav.value || displayNav.value <= 0) {
+    return { view: null, error: '' }
+  }
   try {
-    return deriveFundPosition(ledger.value, displayNav.value, accountMarketValue.value, today())
+    return {
+      view: deriveFundPosition(ledger.value, displayNav.value, accountMarketValue.value, today()),
+      error: ''
+    }
   } catch (error) {
-    sectionErrors.value.income = errorMessage(error)
-    return null
+    return { view: null, error: errorMessage(error) }
   }
 })
+
+const position = computed(() => positionResult.value.view)
+const incomeSectionError = computed(() => sectionErrors.value.income || positionResult.value.error)
+
 const performanceModel = computed(() => createPerformanceSeries(
   history.value,
   benchmark.value.map((point) => ({ date: point.time.slice(0, 10), value: point.close })),
@@ -344,6 +315,29 @@ function today(): string {
 
 function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error || '数据加载失败')
+}
+
+function closeMoreMenu() {
+  showMore.value = false
+}
+
+function handleTabsKeydown(event: KeyboardEvent) {
+  const currentIndex = tabs.findIndex((tab) => tab.value === activeTab.value)
+  if (currentIndex < 0) return
+
+  let nextIndex = -1
+  if (event.key === 'ArrowRight') nextIndex = (currentIndex + 1) % tabs.length
+  else if (event.key === 'ArrowLeft') nextIndex = (currentIndex - 1 + tabs.length) % tabs.length
+  else if (event.key === 'Home') nextIndex = 0
+  else if (event.key === 'End') nextIndex = tabs.length - 1
+
+  if (nextIndex < 0) return
+  event.preventDefault()
+  activeTab.value = tabs[nextIndex].value
+  void nextTick(() => {
+    const buttons = tablistRef.value?.querySelectorAll<HTMLButtonElement>('[role="tab"]')
+    buttons?.[nextIndex]?.focus()
+  })
 }
 
 async function loadFundDetail(force = false): Promise<void> {
@@ -433,15 +427,16 @@ async function loadFundDetail(force = false): Promise<void> {
   loading.value = false
 }
 
-function handleAction(action: FundAction, event?: MouseEvent): void {
+function handleAction(action: FundActionKey, event?: MouseEvent): void {
+  if (!activeAction.value && event?.currentTarget instanceof HTMLElement) {
+    actionTrigger.value = event.currentTarget
+  }
   if (action === 'more') {
     showMore.value = !showMore.value
     return
   }
-  if (!activeAction.value && event?.currentTarget instanceof HTMLElement) {
-    actionTrigger = event.currentTarget
-  }
   showMore.value = false
+  dialogSubmitError.value = ''
   editingTransaction.value = null
   activeAction.value = action
 }
@@ -449,28 +444,26 @@ function handleAction(action: FundAction, event?: MouseEvent): void {
 function closeAction(): void {
   activeAction.value = null
   editingTransaction.value = null
-  void nextTick(() => {
-    actionTrigger?.focus()
-    actionTrigger = null
-  })
+  dialogSubmitError.value = ''
+  actionTrigger.value = null
 }
 
-function handleActionOverlayKeydown(event: KeyboardEvent): void {
-  if (event.key === 'Escape') {
+function handleWindowKeydown(event: KeyboardEvent): void {
+  if (event.key === 'Escape' && showMore.value && !activeAction.value && !confirmDialog.value.visible) {
     event.preventDefault()
-    closeAction()
-    return
+    showMore.value = false
   }
-  trapModalFocus(event, actionOverlayRef.value)
 }
 
 function editTransaction(transaction: FundTransaction): void {
   if (transaction.type === 'adjustment') return
+  dialogSubmitError.value = ''
   editingTransaction.value = transaction
   activeAction.value = transaction.type
 }
 
 function saveTransaction(input: FundTransactionInput): void {
+  dialogSubmitError.value = ''
   try {
     if (editingTransaction.value) {
       stockStore.editFundTransaction(props.code, editingTransaction.value.id, input)
@@ -482,48 +475,57 @@ function saveTransaction(input: FundTransactionInput): void {
     activeTab.value = 'income'
     closeAction()
   } catch (error) {
-    pageError.value = `保存失败：${errorMessage(error)}`
+    dialogSubmitError.value = `保存失败：${errorMessage(error)}`
   }
 }
 
-function deleteTransaction(id: string): void {
-  if (!window.confirm('确认删除这条交易记录？删除后将重算后续持仓与收益。')) return
-  try {
-    stockStore.deleteFundTransaction(props.code, id)
-    stockStore.rebuildFundLedgerSnapshots(props.code, history.value)
-  } catch (error) {
-    pageError.value = `删除失败：${errorMessage(error)}`
-  }
+function openConfirmDialog(title: string, message: string, onConfirm: () => void, returnFocusTo?: HTMLElement | null) {
+  confirmDialog.value = { visible: true, title, message, onConfirm, returnFocusTo }
 }
 
-function clearPosition(): void {
-  if (!window.confirm('确认删除该基金的本地持仓与交易账本？基金仍会保留在自选列表。')) return
-  stockStore.clearFundLedger(props.code)
-  stockStore.clearFundPosition(props.code)
+function closeConfirmDialog() {
+  confirmDialog.value.visible = false
+  confirmDialog.value.onConfirm = null
+}
+
+function runConfirmAction() {
+  const action = confirmDialog.value.onConfirm
+  closeConfirmDialog()
+  action?.()
+}
+
+function requestDeleteTransaction(id: string): void {
+  openConfirmDialog(
+    '确认删除交易记录',
+    '删除这条交易记录后将重算后续持仓与收益，确认继续吗？',
+    () => {
+      try {
+        stockStore.deleteFundTransaction(props.code, id)
+        stockStore.rebuildFundLedgerSnapshots(props.code, history.value)
+      } catch (error) {
+        pageError.value = `删除失败：${errorMessage(error)}`
+      }
+    }
+  )
+}
+
+function requestClearPosition(): void {
   showMore.value = false
-}
-
-function formatNav(value: number | null | undefined): string {
-  return value && Number.isFinite(value) ? value.toFixed(4) : '--'
-}
-
-function formatPercent(value: number | null | undefined, signed = false): string {
-  if (value === null || value === undefined || !Number.isFinite(value)) return '--'
-  return `${signed && value > 0 ? '+' : ''}${value.toFixed(2)}%`
-}
-
-function formatMoney(value: number, signed = false): string {
-  return `${signed && value > 0 ? '+' : ''}¥${value.toLocaleString('zh-CN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
-}
-
-function profitClass(value: number | null | undefined): string {
-  if (value === null || value === undefined || value === 0) return ''
-  return value > 0 ? 'up' : 'down'
+  openConfirmDialog(
+    '确认删除本地持仓',
+    '将删除该基金的本地持仓与交易账本，基金本身仍会保留在自选列表中。',
+    () => {
+      stockStore.clearFundLedger(props.code)
+      stockStore.clearFundPosition(props.code)
+    },
+    actionTrigger.value
+  )
 }
 
 watch(() => props.code, () => {
   activeTab.value = 'performance'
   closeAction()
+  closeConfirmDialog()
   quote.value = null
   history.value = []
   profile.value = null
@@ -536,68 +538,94 @@ watch(() => stockStore.getFund(props.code), (nextQuote) => {
   if (nextQuote) quote.value = nextQuote
 })
 
-watch(activeAction, (nextAction) => {
-  if (nextAction) {
-    void nextTick(() => focusFirstModalControl(actionOverlayRef.value))
-  }
+onMounted(() => {
+  window.addEventListener('keydown', handleWindowKeydown)
+})
+
+onUnmounted(() => {
+  window.removeEventListener('keydown', handleWindowKeydown)
 })
 </script>
 
 <style scoped>
 /* 外观来自 coolove-ui；这里只排布详情页的三段结构（头部 / 图表+持仓 / 操作栏） */
-.fund-detail-view { position: relative; height: 100%; display: flex; flex-direction: column; overflow: hidden; color: var(--text-primary); }
-.fund-detail-loading { position: relative; height: 100%; flex-direction: row; gap: 10px; }
-.fund-detail-loading .cl-close { position: absolute; top: 12px; right: 16px; }
-/* 中间列宽度随内容（净值 + 涨幅），避免在 620px 详情宽度下与右侧指标重叠 */
-.fund-header { flex: 0 0 auto; min-height: 92px; display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(200px, 0.9fr); align-items: center; gap: 12px; padding: 12px; border-bottom: 1px solid var(--divider-color); background: linear-gradient(115deg, var(--accent-soft), transparent 58%); }
-.identity-block { display: flex; align-items: center; min-width: 0; gap: 11px; }
-.fund-identity { min-width: 0; }
-.identity-line { display: flex; align-items: center; min-width: 0; gap: 7px; }
-.identity-line h2 { overflow: hidden; color: var(--text-primary); text-overflow: ellipsis; white-space: nowrap; font-size: 17px; font-weight: 680; letter-spacing: 0; }
-.code-chip { flex: 0 0 auto; }
-.fund-tags { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 7px; }
-.fund-tags .cl-tag { height: 18px; padding: 0 5px; border-radius: 4px; font-size: 10px; color: var(--text-muted); }
-.nav-block { min-width: 0; padding-left: 14px; border-left: 1px solid var(--divider-color); }
-.nav-source { color: var(--text-muted); font-size: 10px; }
-.nav-source.estimate { color: var(--c-amber); }
-.nav-line { display: flex; align-items: baseline; gap: 7px; margin: 2px 0; white-space: nowrap; }
-.nav-line strong { font-size: 21px; font-weight: 710; font-variant-numeric: tabular-nums; }
-.nav-line span { font-size: 10px; font-weight: 650; }
-.nav-block small { color: var(--text-muted); font-size: 10px; }
-.remote-metrics { --cols: 3; gap: 4px; }
-.up { color: var(--rise); }
-.down { color: var(--fall); }
-.page-notice { flex: 0 0 auto; padding-inline: 18px; }
-.fund-main { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) 184px; }
-.visual-panel { min-width: 0; min-height: 0; display: flex; flex-direction: column; padding: 0 16px 5px 18px; }
-.fund-tabs { flex: 0 0 auto; }
-.fund-tabs .cl-tabs__item { flex: 1; height: 38px; font-size: var(--fs-xs); font-weight: 500; }
-.fund-tabs .cl-tabs__item[aria-selected="true"] { font-weight: 650; }
-.fund-tabs .cl-tabs__item[aria-selected="true"]::after { left: 35%; right: 35%; }
-.tab-content { flex: 1; min-height: 0; overflow-y: auto; padding-top: 10px; }
-.position-panel { min-width: 0; display: flex; flex-direction: column; padding: 12px 14px 7px; border-left: 1px solid var(--divider-color); background: var(--surface-1); }
-.position-title { display: flex; align-items: end; justify-content: space-between; gap: 6px; }
-.position-title h3 { margin-top: 2px; font-size: var(--fs-sm); }
-.records-link { height: 20px; padding: 0 2px; gap: 1px; font-size: 10px; color: var(--accent-text); }
-.records-link svg { width: 12px; height: 12px; }
-.hero-position { margin: 12px 0 10px; padding: 10px; border-color: color-mix(in srgb, var(--accent) 14%, transparent); border-radius: calc(10px * var(--r)); background: linear-gradient(135deg, var(--accent-soft), color-mix(in srgb, var(--accent) 3%, transparent)); }
-.hero-position span, .hero-position strong, .hero-position small { display: block; }
-.hero-position span { color: var(--text-muted); font-size: 10px; }
-.hero-position strong { margin-top: 3px; font-size: 17px; font-variant-numeric: tabular-nums; }
-.hero-position small { margin-top: 3px; color: var(--text-muted); font-size: 10px; }
-.position-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 9px 7px; }
-.position-grid div { min-width: 0; }
-.position-grid span, .position-grid strong { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.position-grid span { color: var(--text-muted); font-size: 10px; }
-.position-grid strong { margin-top: 2px; color: var(--text-primary); font-size: 10px; font-variant-numeric: tabular-nums; }
-.position-grid strong.up { color: var(--rise); }
-.position-grid strong.down { color: var(--fall); }
-.no-position { flex: 1; padding: 8px 0; }
-.empty-ring { border-radius: 50%; color: var(--accent-text); font-weight: 700; }
-.no-position .cl-empty__title { font-size: 10px; }
-.no-position .cl-empty__desc { max-width: 140px; font-size: 10px; }
-.data-footnote { display: flex; align-items: center; gap: 4px; margin-top: auto; padding-top: 7px; border-top: 1px solid var(--divider-color); color: var(--text-muted); font-size: 10px; line-height: 1.35; }
-.data-footnote .cl-dot { width: 5px; height: 5px; }
-.fund-actions { background: var(--surface-1); }
-.more-menu { min-width: 98px; }
+.fund-detail-view {
+  position: relative;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  color: var(--text-primary);
+}
+
+.fund-detail-loading {
+  position: relative;
+  height: 100%;
+  flex-direction: row;
+  gap: 10px;
+}
+
+.fund-detail-loading .cl-close {
+  position: absolute;
+  top: 12px;
+  right: 16px;
+}
+
+.page-notice {
+  flex: 0 0 auto;
+  padding-inline: 18px;
+}
+
+.fund-main {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 184px;
+}
+
+.visual-panel {
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  padding: 0 16px 5px 18px;
+}
+
+.fund-tabs {
+  flex: 0 0 auto;
+}
+
+.fund-tabs .cl-tabs__item {
+  flex: 1;
+  height: 38px;
+  font-size: var(--fs-xs);
+  font-weight: 500;
+}
+
+.fund-tabs .cl-tabs__item[aria-selected="true"] {
+  font-weight: 650;
+}
+
+.fund-tabs .cl-tabs__item[aria-selected="true"]::after {
+  left: 35%;
+  right: 35%;
+}
+
+.tab-content {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding-top: 10px;
+}
+
+@media (max-width: 600px) {
+  .fund-main {
+    grid-template-columns: minmax(0, 1fr);
+    overflow-y: auto;
+  }
+
+  .visual-panel {
+    padding: 0 12px 8px;
+  }
+}
 </style>

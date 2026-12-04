@@ -32,90 +32,42 @@
       </section>
     </main>
 
-    <div v-if="showSettings" class="cl-backdrop cl-backdrop--contained settings-overlay" @click.self="closeSettings">
-      <div
-        ref="settingsDialogRef"
-        class="cl-dialog cl-dialog--tall settings-dialog"
-        role="dialog"
-        aria-modal="true"
-        aria-label="应用设置"
-        tabindex="-1"
-        @keydown="handleSettingsKeydown"
-      >
-        <SettingsView @close="closeSettings" />
-      </div>
-    </div>
+    <BaseModal
+      :visible="showSettings"
+      label="应用设置"
+      size="tall"
+      overlay-class="settings-overlay"
+      dialog-class="settings-dialog"
+      @close="closeSettings"
+    >
+      <SettingsView @close="closeSettings" />
+    </BaseModal>
 
-    <div v-if="updateState.visible" class="cl-backdrop cl-backdrop--contained update-overlay" @click.self="closeUpdateDialog">
-      <div class="cl-dialog cl-dialog--sm update-dialog" role="dialog" aria-modal="true" aria-label="软件更新">
-        <div class="cl-dialog__head">
-          <h3 class="cl-dialog__title">软件更新</h3>
-        </div>
-        <template v-if="updateState.checking">
-          <div class="cl-dialog__body update-status"><span class="cl-spinner"></span>正在检查更新…</div>
-        </template>
-        <template v-else-if="updateState.error">
-          <div class="cl-dialog__body">
-            <p class="update-status update-error">{{ updateState.error }}</p>
-          </div>
-          <div class="cl-dialog__foot update-actions">
-            <button class="cl-btn cl-btn--ghost update-btn secondary" type="button" @click="closeUpdateDialog">关闭</button>
-            <button class="cl-btn cl-btn--primary update-btn" type="button" @click="openReleasePage">手动打开下载页</button>
-          </div>
-        </template>
-        <template v-else-if="updateInfo?.hasUpdate">
-          <div class="cl-dialog__body">
-            <p class="update-status">发现新版本 <strong class="update-version">v{{ updateInfo.latestVersion }}</strong>（当前 v{{ updateInfo.currentVersion }}）</p>
-            <div class="update-notes cl-scroll">
-              <p class="update-notes-title">更新内容</p>
-              <p v-if="updateInfo.notes.trim()" class="update-notes-body">{{ updateInfo.notes }}</p>
-              <p v-else class="update-notes-empty">本次更新暂无详细说明，可打开下载页查看变更。</p>
-            </div>
-            <div v-if="updateState.downloading" class="update-download">
-              <span class="update-status">正在下载更新包…</span>
-              <div class="cl-progress cl-progress--sm cl-progress--indeterminate"><div class="cl-progress__bar"></div></div>
-            </div>
-          </div>
-          <div class="cl-dialog__foot update-actions">
-            <button class="cl-btn cl-btn--ghost update-btn secondary" type="button" :disabled="updateState.downloading" @click="closeUpdateDialog">稍后再说</button>
-            <button
-              class="cl-btn cl-btn--primary update-btn"
-              :class="{ 'is-loading': updateState.downloading }"
-              type="button"
-              :disabled="updateState.downloading || !updateInfo.downloadUrl"
-              @click="startUpdate"
-            >
-              {{ updateState.downloading ? '下载中…' : '立即升级' }}
-            </button>
-          </div>
-        </template>
-        <template v-else>
-          <div class="cl-dialog__body">
-            <p class="update-status">已是最新版本 v{{ updateInfo?.currentVersion }}</p>
-          </div>
-          <div class="cl-dialog__foot update-actions">
-            <button class="cl-btn cl-btn--primary update-btn" type="button" @click="closeUpdateDialog">好的</button>
-          </div>
-        </template>
-      </div>
-    </div>
+    <UpdateDialog
+      :info="updateInfo"
+      :state="updateState"
+      @close="closeUpdateDialog"
+      @start-update="startUpdate"
+      @open-release="openReleasePage"
+    />
   </div>
 </template>
 
 <script setup lang="ts">
-import { defineAsyncComponent, computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
+import { defineAsyncComponent, computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { invoke } from '@tauri-apps/api/core'
 import { LogicalSize, PhysicalPosition } from '@tauri-apps/api/dpi'
 import { currentMonitor, getCurrentWindow } from '@tauri-apps/api/window'
 import { anchoredWindowX } from './utils/windowGeometry'
+import BaseModal from './components/common/BaseModal.vue'
 import TitleBar from './components/TitleBar.vue'
+import UpdateDialog, { type UpdateCheckInfo, type UpdateDialogState } from './components/UpdateDialog.vue'
 import HomeView from './views/Home.vue'
 import MarketView from './views/MarketView.vue'
 import { useSettingsStore } from './stores/settings'
 import { useStockStore } from './stores/stock'
 import type { AssetType } from './api/stock'
 import { getAssetTitle, getNextAssetType } from './utils/assets'
-import { focusFirstModalControl, trapModalFocus } from './utils/modalFocus'
 import { flushPersistedState, isTauriRuntime } from './utils/persistence'
 import { rememberWatchlistView } from './utils/market'
 import { logError, logInfo } from './utils/logger'
@@ -146,25 +98,14 @@ let activeExpansionDirection: 'left' | 'right' | null = null
 let windowResizeQueue: Promise<void> = Promise.resolve()
 let detailSelectionSeq = 0
 const showSettings = ref(false)
-const settingsDialogRef = ref<HTMLElement | null>(null)
 const hasDetail = computed(() => Boolean(selectedDetail.value))
 const assetTitle = computed(() => getAssetTitle(stockStore.activeAssetType))
-let settingsTrigger: HTMLElement | null = null
 let stopVisibility: (() => void) | null = null
 let unlistenWindowRestored: (() => void) | null = null
 let unlistenCheckUpdate: (() => void) | null = null
 
-interface UpdateCheckInfo {
-  currentVersion: string
-  latestVersion: string
-  hasUpdate: boolean
-  releaseUrl: string
-  downloadUrl: string | null
-  notes: string
-}
-
 const updateInfo = ref<UpdateCheckInfo | null>(null)
-const updateState = ref<{ visible: boolean; checking: boolean; downloading: boolean; error: string }>({
+const updateState = ref<UpdateDialogState>({
   visible: false,
   checking: false,
   downloading: false,
@@ -257,37 +198,24 @@ function scheduleResume() {
 }
 
 function openSettings() {
-  settingsTrigger = document.activeElement instanceof HTMLElement ? document.activeElement : null
   showSettings.value = true
-  void nextTick(() => focusFirstModalControl(settingsDialogRef.value))
 }
 
 function closeSettings() {
   showSettings.value = false
-  void nextTick(() => {
-    settingsTrigger?.focus()
-    settingsTrigger = null
-  })
-}
-
-function handleSettingsKeydown(event: KeyboardEvent) {
-  if (event.key === 'Escape') {
-    event.preventDefault()
-    closeSettings()
-    return
-  }
-  trapModalFocus(event, settingsDialogRef.value)
 }
 
 function handleGlobalKeydown(event: KeyboardEvent) {
-  if (event.key === 'Escape' && showSettings.value) {
+  if (event.key !== 'Escape' || event.defaultPrevented) return
+  if (showSettings.value || updateState.value.visible) return
+  if (hasDetail.value && !document.querySelector('[role="dialog"]')) {
     event.preventDefault()
-    closeSettings()
+    void closeDetail()
   }
 }
 
 function handleShellMouseDown(event: MouseEvent) {
-  if (showSettings.value) {
+  if (showSettings.value || updateState.value.visible) {
     return
   }
   void startWindowDrag(event)
@@ -594,59 +522,6 @@ onUnmounted(() => {
   height: 100%;
   flex: 1 1 auto;
   min-width: 620px;
-}
-
-.update-status {
-  margin: 0;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  font-size: var(--fs-sm);
-  line-height: 1.5;
-  color: var(--text-secondary);
-}
-
-.update-version {
-  color: var(--accent-text);
-}
-
-.update-error {
-  color: var(--c-err-text);
-}
-
-.update-notes {
-  margin: 10px 0 0;
-  max-height: 180px;
-  padding: 8px 10px;
-  border: 1px solid var(--border-color);
-  border-radius: var(--radius-sm);
-  background: var(--surface-1);
-  font-size: var(--fs-xs);
-  line-height: 1.6;
-  color: var(--text-muted);
-  user-select: text;
-}
-
-.update-notes-title {
-  margin: 0 0 4px;
-  font-weight: 700;
-  color: var(--text-secondary);
-}
-
-.update-notes-body {
-  margin: 0;
-  white-space: pre-line;
-}
-
-.update-notes-empty {
-  margin: 0;
-}
-
-.update-download {
-  margin-top: 10px;
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
 }
 
 @media (max-width: 860px) {

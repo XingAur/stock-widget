@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest'
 const appVue = readFileSync(new URL('./App.vue', import.meta.url), 'utf8')
 const homeVue = readFileSync(new URL('./views/Home.vue', import.meta.url), 'utf8')
 const fundDetailVue = readFileSync(new URL('./views/FundDetail.vue', import.meta.url), 'utf8')
+const fundHeaderVue = readFileSync(new URL('./components/fund/FundQuoteHeader.vue', import.meta.url), 'utf8')
 
 describe('asset-aware detail routing', () => {
   it('loads stock and fund details from one typed selection', () => {
@@ -33,8 +34,8 @@ describe('asset-aware detail routing', () => {
   it('shows fund sectors in the list and keeps quote-source labels in details', () => {
     expect(homeVue).toContain('resolveFundDisplayQuote')
     expect(homeVue).toContain("fund.sector || '板块待更新'")
-    expect(fundDetailVue).toContain('持仓估算')
-    expect(fundDetailVue).toContain('已确认净值')
+    expect(fundHeaderVue).toContain('持仓估算')
+    expect(fundHeaderVue).toContain('已确认净值')
     expect(homeVue).toContain("display.source === 'estimate'")
   })
 })

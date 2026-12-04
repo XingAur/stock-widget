@@ -3,9 +3,11 @@ import { describe, expect, it } from 'vitest'
 
 const settings = readFileSync(new URL('./Settings.vue', import.meta.url), 'utf8')
 const app = readFileSync(new URL('../App.vue', import.meta.url), 'utf8')
-const home = readFileSync(new URL('./Home.vue', import.meta.url), 'utf8')
+const baseModal = readFileSync(new URL('../components/common/BaseModal.vue', import.meta.url), 'utf8')
+const importDialog = readFileSync(new URL('../components/ImportDialog.vue', import.meta.url), 'utf8')
+const updateDialog = readFileSync(new URL('../components/UpdateDialog.vue', import.meta.url), 'utf8')
 const watchlistPositionDialog = readFileSync(new URL('../components/watchlist/WatchlistPositionDialog.vue', import.meta.url), 'utf8')
-const fundDetail = readFileSync(new URL('./FundDetail.vue', import.meta.url), 'utf8')
+const fundActionBar = readFileSync(new URL('../components/fund/FundActionBar.vue', import.meta.url), 'utf8')
 const fundPositionDialog = readFileSync(new URL('../components/fund/FundPositionDialog.vue', import.meta.url), 'utf8')
 const fundTransactionList = readFileSync(new URL('../components/fund/FundTransactionList.vue', import.meta.url), 'utf8')
 
@@ -22,26 +24,29 @@ describe('settings accessibility source', () => {
 })
 
 describe('position dialog accessibility source', () => {
-  it('marks all overlays as modal dialogs', () => {
-    expect(app).toContain('aria-label="应用设置"')
-    expect(app).toContain('aria-modal="true"')
-    expect(watchlistPositionDialog).toContain('aria-modal="true"')
-    expect(fundPositionDialog).toContain('aria-modal="true"')
-    expect(fundTransactionList).toContain('aria-modal="true"')
+  it('marks all overlays as modal dialogs via BaseModal', () => {
+    expect(baseModal).toContain('role="dialog"')
+    expect(baseModal).toContain('aria-modal="true"')
+    expect(app).toContain('<BaseModal')
+    expect(app).toContain('label="应用设置"')
+    expect(updateDialog).toContain('<BaseModal')
+    expect(importDialog).toContain('<BaseModal')
+    expect(watchlistPositionDialog).toContain('<BaseModal')
+    expect(fundPositionDialog).toContain('<BaseModal')
+    expect(fundTransactionList).toContain('<BaseModal')
   })
 
-  it('supports Escape and keyboard focus containment', () => {
-    expect(app).toContain('trapModalFocus')
-    expect(home).toContain('trapModalFocus')
-    expect(fundDetail).toContain('trapModalFocus')
-    expect(fundDetail).toContain("event.key === 'Escape'")
+  it('supports Escape and keyboard focus containment centrally in BaseModal', () => {
+    expect(baseModal).toContain('focusFirstModalControl')
+    expect(baseModal).toContain('trapModalFocus')
+    expect(baseModal).toContain("event.key === 'Escape'")
   })
 })
 
 describe('fund detail action source', () => {
   it('uses icon components instead of text-symbol icons', () => {
-    expect(fundDetail).toContain("from 'lucide-vue-next'")
-    expect(fundDetail).not.toContain("icon: '＋'")
-    expect(fundDetail).not.toContain("icon: '•••'")
+    expect(fundActionBar).toContain("from 'lucide-vue-next'")
+    expect(fundActionBar).not.toContain("icon: '＋'")
+    expect(fundActionBar).not.toContain("icon: '•••'")
   })
 })

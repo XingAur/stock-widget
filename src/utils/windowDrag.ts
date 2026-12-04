@@ -9,7 +9,9 @@ const INTERACTIVE_DRAG_SELECTOR = [
   'label',
   '[contenteditable]',
   '[data-drag-card]',
-  '[data-no-window-drag]'
+  '[data-no-window-drag]',
+  '[role="dialog"]',
+  '.cl-backdrop'
 ].join(', ')
 
 /**

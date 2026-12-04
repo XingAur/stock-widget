@@ -2,10 +2,13 @@ import { describe, expect, it } from 'vitest'
 import {
   formatAmount,
   formatCompactMoney,
+  formatLocalDate,
   formatMA,
   formatMarketCap,
+  formatMoney,
   formatOrderBookVolume,
   formatPrice,
+  formatShares,
   formatOptionalDate,
   formatOptionalNumber,
   formatSigned,
@@ -72,5 +75,14 @@ describe('format helpers', () => {
     expect(formatCompactMoney(37002)).toBe('¥3.70万')
     expect(formatCompactMoney(182930, true)).toBe('+¥18.29万')
     expect(formatCompactMoney(-182930, true)).toBe('-¥18.29万')
+  })
+
+  it('formats signed money with minus before currency symbol and formats local dates', () => {
+    expect(formatMoney(-123.45, true)).toBe('-¥123.45')
+    expect(formatMoney(123.45, true)).toBe('+¥123.45')
+    expect(formatMoney(-123.45, false)).toBe('-¥123.45')
+    expect(formatMoney(0, true)).toBe('¥0.00')
+    expect(formatShares(12.3400)).toBe('12.34')
+    expect(formatLocalDate(new Date(2026, 6, 7, 1, 30, 0))).toBe('2026-07-07')
   })
 })

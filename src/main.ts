@@ -1,6 +1,5 @@
 import { createApp } from 'vue'
 import { createPinia } from 'pinia'
-import 'virtual:uno.css'
 import App from './App.vue'
 import './coolove-ui/coolove-ui.css'
 import './styles/global.css'

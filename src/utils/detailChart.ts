@@ -65,8 +65,8 @@ export function getPlotWidth(viewWidth = CHART_WIDTH): number {
   return viewWidth - CHART_PADDING.left - CHART_PADDING.right
 }
 
-export function getPlotHeight(): number {
-  return CHART_HEIGHT - CHART_PADDING.top - CHART_PADDING.bottom
+export function getPlotHeight(viewHeight = CHART_HEIGHT): number {
+  return viewHeight - CHART_PADDING.top - CHART_PADDING.bottom
 }
 
 export function getX(index: number, total: number, viewWidth = CHART_WIDTH): number {
@@ -74,8 +74,8 @@ export function getX(index: number, total: number, viewWidth = CHART_WIDTH): num
   return CHART_PADDING.left + (index / (total - 1)) * getPlotWidth(viewWidth)
 }
 
-export function getY(value: number, min: number, max: number): number {
-  return CHART_PADDING.top + (1 - (value - min) / (max - min)) * getPlotHeight()
+export function getY(value: number, min: number, max: number, viewHeight = CHART_HEIGHT): number {
+  return CHART_PADDING.top + (1 - (value - min) / (max - min)) * getPlotHeight(viewHeight)
 }
 
 export function getMinuteY(value: number, min: number, max: number, geometry: MinuteChartGeometry): number {
@@ -83,22 +83,28 @@ export function getMinuteY(value: number, min: number, max: number, geometry: Mi
     + (1 - (value - min) / (max - min)) * (geometry.priceBottom - CHART_PADDING.top)
 }
 
-export function getCandleBodyWidth(total: number): number {
+export function getCandleBodyWidth(total: number, viewWidth = CHART_WIDTH): number {
   if (total <= 1) return 10
-  const step = getPlotWidth() / (total - 1)
+  const step = getPlotWidth(viewWidth) / (total - 1)
   return clamp(step * 0.62, 4, 14)
 }
 
-export function createCandles(points: KlinePoint[], min: number, max: number): CandleBar[] {
+export function createCandles(
+  points: KlinePoint[],
+  min: number,
+  max: number,
+  viewWidth = CHART_WIDTH,
+  viewHeight = CHART_HEIGHT
+): CandleBar[] {
   const minBodyHeight = 1.5
-  const bodyWidth = getCandleBodyWidth(points.length)
+  const bodyWidth = getCandleBodyWidth(points.length, viewWidth)
 
   return points.map((point, index): CandleBar => {
-    const x = getX(index, points.length)
-    const openY = getY(point.open, min, max)
-    const closeY = getY(point.close, min, max)
-    const highY = getY(point.high, min, max)
-    const lowY = getY(point.low, min, max)
+    const x = getX(index, points.length, viewWidth)
+    const openY = getY(point.open, min, max, viewHeight)
+    const closeY = getY(point.close, min, max, viewHeight)
+    const highY = getY(point.high, min, max, viewHeight)
+    const lowY = getY(point.low, min, max, viewHeight)
     const bodyY = Math.min(openY, closeY)
     const rawBodyHeight = Math.abs(openY - closeY)
 
@@ -116,11 +122,17 @@ export function createCandles(points: KlinePoint[], min: number, max: number): C
   })
 }
 
-export function createPolyline(values: number[], min: number, max: number, viewWidth = CHART_WIDTH): string {
+export function createPolyline(
+  values: number[],
+  min: number,
+  max: number,
+  viewWidth = CHART_WIDTH,
+  viewHeight = CHART_HEIGHT
+): string {
   return values
     .map((value, index) => {
       if (Number.isNaN(value)) return null
-      return `${getX(index, values.length, viewWidth).toFixed(2)},${getY(value, min, max).toFixed(2)}`
+      return `${getX(index, values.length, viewWidth).toFixed(2)},${getY(value, min, max, viewHeight).toFixed(2)}`
     })
     .filter((item): item is string => Boolean(item))
     .join(' ')
@@ -188,13 +200,13 @@ export function createXTicks(labels: string[], maxCount = 5, viewWidth = CHART_W
   }))
 }
 
-export function createYTicks(min: number, max: number, steps = 4): YTick[] {
+export function createYTicks(min: number, max: number, steps = 4, viewHeight = CHART_HEIGHT): YTick[] {
   return Array.from({ length: steps }, (_, index) => {
     const ratio = index / (steps - 1)
     const value = max - (max - min) * ratio
     return {
       label: formatPrice(value),
-      y: getY(value, min, max)
+      y: getY(value, min, max, viewHeight)
     }
   })
 }
@@ -277,6 +289,28 @@ export function getHoverIndexFromClientX(
   return {
     index,
     pointX: getX(index, total, viewWidth)
+  }
+}
+
+/** 根据光标位置自动左右翻转悬停信息卡，避免遮挡右侧 K 线或十字线。 */
+export function getSmartTooltipPosition(
+  rect: { width: number; height: number },
+  pointX: number,
+  pointY: number,
+  width: number,
+  height: number,
+  viewWidth = CHART_WIDTH,
+  viewHeight = CHART_HEIGHT
+): { left: number; top: number } {
+  const pixelX = (pointX / viewWidth) * rect.width
+  const pixelY = (pointY / viewHeight) * rect.height
+  const gap = 12
+  const fitsRight = pixelX + gap + width <= rect.width - gap
+  const rawLeft = fitsRight ? pixelX + gap : pixelX - width - gap
+
+  return {
+    left: clamp(rawLeft, gap, Math.max(gap, rect.width - width - gap)),
+    top: clamp(pixelY - height / 2, gap, Math.max(gap, rect.height - height - gap))
   }
 }
 
@@ -363,9 +397,10 @@ export function createMinuteSignAreas(
   min: number,
   max: number,
   viewWidth: number,
-  geometry: MinuteChartGeometry
+  geometry: MinuteChartGeometry,
+  precomputedSegments?: MinuteSignPath[]
 ): MinuteSignArea[] {
-  const segments = createMinuteSignPaths(values, zero, min, max, viewWidth, geometry)
+  const segments = precomputedSegments ?? createMinuteSignPaths(values, zero, min, max, viewWidth, geometry)
   const zeroY = getMinuteY(zero, min, max, geometry).toFixed(2)
   const areas: MinuteSignArea[] = []
 

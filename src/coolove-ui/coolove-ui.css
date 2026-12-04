@@ -113,6 +113,8 @@
   --accent-soft-2: color-mix(in srgb, var(--accent) 22%, transparent);
   --accent-ring: color-mix(in srgb, var(--accent) 45%, transparent);
   --overlay-bg: var(--solid-bg);
+  --sticky-bg: rgb(var(--base-rgb) / min(0.96, calc(var(--bg-opacity) + 0.14)));
+  --chart-tag-muted-bg: color-mix(in srgb, var(--text-primary) 24%, var(--solid-bg));
   /* 兼容 stock-widget 旧变量名，方便直接替换 global.css */
   --card-bg: var(--input-bg);
   --card-bg-hover: var(--surface-2);
@@ -204,6 +206,7 @@
   --series-3: #6d6ea6;
   --series-4: #c27a2c;
   --series-avg: #c2880a;
+  --chart-tag-muted-bg: #475569;
   color-scheme: light;
 }
 
@@ -225,6 +228,7 @@
   --border-color: color-mix(in srgb, var(--custom-fg) 11%, transparent);
   --border-strong: color-mix(in srgb, var(--custom-fg) 18%, transparent);
   --divider-color: color-mix(in srgb, var(--custom-fg) 11%, transparent);
+  --chart-tag-muted-bg: color-mix(in srgb, var(--custom-fg) 24%, var(--solid-bg));
 }
 
 /* 涨跌配色：国际习惯（绿涨红跌） */
@@ -267,11 +271,14 @@
 .cl-scope *,
 .cl-window *,
 .cl-scope *::before,
-.cl-scope *::after {
+.cl-scope *::after,
+.cl-window *::before,
+.cl-window *::after {
   box-sizing: border-box;
 }
 
-.cl-scope :focus-visible {
+.cl-scope :focus-visible,
+.cl-window :focus-visible {
   outline: 2px solid var(--accent-ring);
   outline-offset: 2px;
 }
@@ -279,7 +286,11 @@
 .cl-scope button,
 .cl-scope input,
 .cl-scope select,
-.cl-scope textarea {
+.cl-scope textarea,
+.cl-window button,
+.cl-window input,
+.cl-window select,
+.cl-window textarea {
   font: inherit;
   color: inherit;
 }
@@ -287,7 +298,10 @@
 @media (prefers-reduced-motion: reduce) {
   .cl-scope *,
   .cl-scope *::before,
-  .cl-scope *::after {
+  .cl-scope *::after,
+  .cl-window *,
+  .cl-window *::before,
+  .cl-window *::after {
     transition-duration: 0.01ms !important;
     animation-duration: 0.01ms !important;
     animation-iteration-count: 1 !important;
@@ -720,6 +734,9 @@
   right: 0;
   z-index: 30;
   min-width: 220px;
+  max-height: 240px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
   padding: 6px;
   border: 1px solid var(--border-color);
   border-radius: var(--radius-md);
@@ -746,9 +763,26 @@
 }
 .cl-search__item:hover,
 .cl-search__item.is-active { background: var(--surface-2); }
-.cl-search__name { font-size: var(--fs-md); font-weight: 600; }
+.cl-search__name {
+  flex: 1;
+  min-width: 0;
+  font-size: var(--fs-md);
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
 .cl-search__name mark { background: none; color: var(--accent-text); }
-.cl-search__code { font-size: var(--fs-sm); color: var(--text-muted); font-variant-numeric: tabular-nums; }
+.cl-search__code { flex-shrink: 0; font-size: var(--fs-sm); color: var(--text-muted); font-variant-numeric: tabular-nums; }
+.cl-search__empty {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 12px 10px;
+  font-size: var(--fs-xs);
+  color: var(--text-muted);
+}
 /* 搜索框上方的提示气泡（添加失败、识别中等） */
 .cl-search__message {
   position: absolute;
@@ -768,6 +802,7 @@
 }
 .cl-search__message--danger { border-color: color-mix(in srgb, var(--c-red-strong) 32%, transparent); color: var(--c-err-text); }
 .cl-search__message--success { border-color: color-mix(in srgb, var(--c-green-strong) 32%, transparent); color: var(--c-green); }
+.cl-search__message--info { border-color: color-mix(in srgb, var(--accent) 32%, transparent); color: var(--accent-text); }
 .cl-search__message--down { bottom: auto; top: calc(100% + 8px); }
 
 /* 数字步进器 */
@@ -1034,6 +1069,7 @@
   color: var(--text-secondary);
   font-size: var(--fs-xs);
   font-weight: 700;
+  font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
 .cl-pill--rise { color: var(--rise); background: var(--rise-soft); }
@@ -1213,18 +1249,20 @@ button.cl-tag:hover { background: var(--surface-3); color: var(--text-primary); 
   text-overflow: ellipsis;
 }
 .cl-card__main--stack .cl-card__title { max-width: none; font-weight: 650; }
+.cl-card:not(:has(.cl-card__chart)) .cl-card__info { flex: 1 1 auto; }
+.cl-card:not(:has(.cl-card__chart)) .cl-card__title { max-width: none; }
 .cl-card__sub { font-size: var(--fs-xs); color: var(--text-muted); font-variant-numeric: tabular-nums; }
 .cl-card__chart { flex: 1; min-width: 0; max-width: 120px; height: 20px; overflow: hidden; }
 .cl-card__side { margin-left: auto; display: flex; flex-direction: column; align-items: flex-end; gap: 4px; flex-shrink: 0; }
 .cl-card__value { font-size: var(--fs-md); font-weight: 500; line-height: 1; color: var(--text-secondary); font-variant-numeric: tabular-nums; }
 .cl-card__value--sm { font-size: var(--fs-xs); }
 /* 卡片右侧的主数值（如基金当日涨幅），可配合 .cl-rise / .cl-fall */
-.cl-card__figure { font-size: var(--fs-md); font-weight: 650; line-height: 1; color: var(--text-secondary); }
+.cl-card__figure { font-size: var(--fs-md); font-weight: 650; line-height: 1; color: var(--text-secondary); font-variant-numeric: tabular-nums; }
 .cl-card__figure.cl-rise { color: var(--rise); }
 .cl-card__figure.cl-fall { color: var(--fall); }
 .cl-card__figure--lg { font-size: 17px; font-weight: 900; }
 /* 极小的说明文字（板块、更新时间），.is-estimate 表示估算值 */
-.cl-card__meta { font-size: 9px; font-weight: 650; line-height: 1; color: var(--text-muted); white-space: nowrap; }
+.cl-card__meta { max-width: 96px; font-size: 9px; font-weight: 650; line-height: 1; color: var(--text-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .cl-card__meta.is-estimate { color: var(--c-amber); }
 .cl-card__icon {
   width: 30px;
@@ -1290,16 +1328,17 @@ button.cl-tag:hover { background: var(--surface-3); color: var(--text-primary); 
 .cl-card__strip {
   flex-basis: 100%;
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 3px 8px;
   padding: 6px 8px;
   border-radius: var(--radius-sm);
-  background: rgb(var(--ink) / 0.035);
-  font-size: 10px;
+  background: var(--surface-2);
+  font-size: var(--fs-xs);
   line-height: 1.25;
   color: var(--text-muted);
   font-variant-numeric: tabular-nums;
 }
+.cl-card__strip > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .cl-card__strip strong { grid-column: 1 / -1; font-size: var(--fs-xs); font-weight: 800; color: var(--text-secondary); }
 .cl-card__strip.is-rise strong { color: var(--rise); }
 .cl-card__strip.is-fall strong { color: var(--fall); }
@@ -1330,17 +1369,18 @@ button.cl-tag:hover { background: var(--surface-3); color: var(--text-primary); 
   gap: 5px;
   padding: 8px 7px;
   border-radius: var(--radius-sm);
-  border-color: rgb(var(--ink) / 0.07);
-  background: rgb(var(--ink) / 0.04);
+  border-color: var(--border-color);
+  background: var(--surface-2);
   box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.035);
 }
 .cl-stat--compact .cl-stat__label { font-size: 10px; line-height: 1; letter-spacing: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .cl-stat--compact .cl-stat__value { font-size: var(--fs-sm); font-weight: 900; line-height: 1.05; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 /* 中号指标卡：行情板块/指数磁贴（标题 12px、数值 17px），数值前可放 .cl-stat__arrow */
-.cl-stat--md { gap: 4px; padding: 9px 10px; border-radius: calc(10px * var(--r)); border-color: rgb(var(--ink) / 0.07); background: rgb(var(--ink) / 0.03); }
+.cl-stat--md { gap: 4px; padding: 9px 10px; border-radius: calc(10px * var(--r)); border-color: var(--border-color); background: var(--surface-1); }
 .cl-stat--md .cl-stat__label { font-size: var(--fs-sm); font-weight: 700; line-height: 1.1; letter-spacing: 0; color: var(--text-primary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.cl-stat--md .cl-stat__value { display: flex; align-items: baseline; gap: 3px; font-size: 17px; font-weight: 900; color: var(--text-secondary); }
-.cl-stat--md .cl-stat__delta { display: flex; gap: 6px; font-size: 10px; font-weight: 500; line-height: 1; color: var(--text-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cl-stat--md .cl-stat__value { display: flex; align-items: baseline; gap: 3px; min-width: 0; overflow: hidden; font-size: 17px; font-weight: 900; color: var(--text-secondary); }
+.cl-stat--md .cl-stat__delta { display: flex; gap: 6px; min-width: 0; font-size: 10px; font-weight: 500; line-height: 1; color: var(--text-muted); white-space: nowrap; overflow: hidden; }
+.cl-stat--md .cl-stat__delta > * { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .cl-stat__arrow { font-size: 10px; transform: translateY(-1px); }
 
 /* 键值列表 */
@@ -1373,7 +1413,7 @@ button.cl-tag:hover { background: var(--surface-3); color: var(--text-primary); 
 /* 紧凑表格：嵌在面板里的明细（10px 字号、无表头底色、无外框），配合 .cl-table-wrap--plain */
 .cl-table--compact { font-size: 10px; }
 .cl-table--compact th { position: static; padding: 8px 4px; background: transparent; font-size: 10px; font-weight: 500; }
-.cl-table--compact td { padding: 7px 4px; border-top-color: rgb(var(--ink) / 0.035); color: var(--text-secondary); }
+.cl-table--compact td { padding: 7px 4px; border-top-color: var(--divider-color); color: var(--text-secondary); }
 .cl-table--compact td:first-child { color: var(--text-primary); font-weight: 600; }
 .cl-table--compact tbody tr:hover { background: transparent; }
 .cl-table-wrap--plain { border: none; border-top: 1px solid var(--divider-color); border-radius: 0; }
@@ -1391,6 +1431,8 @@ button.cl-tag:hover { background: var(--surface-3); color: var(--text-primary); 
 .cl-spark--fall :is(.cl-spark__area, .cl-spark__dot) { fill: var(--fall); }
 .cl-spark--accent .cl-spark__line { stroke: var(--accent); }
 .cl-spark--accent :is(.cl-spark__area, .cl-spark__dot) { fill: var(--accent); }
+.cl-spark--flat .cl-spark__line { stroke: var(--text-muted); }
+.cl-spark--flat :is(.cl-spark__area, .cl-spark__dot) { fill: var(--text-muted); }
 
 /* SVG 图表基础元素：网格、坐标轴文字、悬停十字线、涨跌柱 */
 .cl-chart__grid { stroke: var(--chart-grid); stroke-width: 1; }
@@ -1405,7 +1447,7 @@ button.cl-tag:hover { background: var(--surface-3); color: var(--text-primary); 
 .cl-chart__bar--flat { fill: var(--text-muted); }
 /* 坐标轴上的数值标签：强调色底 + 反白文字 */
 .cl-chart__tag { fill: var(--accent); }
-.cl-chart__tag--muted { fill: color-mix(in srgb, var(--text-primary) 62%, var(--solid-bg)); }
+.cl-chart__tag--muted { fill: var(--chart-tag-muted-bg); }
 .cl-chart__tag-text { fill: #fff; font-size: 11px; font-weight: 700; font-variant-numeric: tabular-nums; }
 .cl-chart__point { stroke: var(--solid-bg); stroke-width: 1.4; }
 
@@ -1786,6 +1828,7 @@ button.cl-tag:hover { background: var(--surface-3); color: var(--text-primary); 
 }
 .cl-dialog--xs { width: min(260px, 100%); }
 .cl-dialog--sm { width: min(320px, 100%); }
+.cl-dialog--md { width: min(460px, 100%); }
 /* 固定高度、内容区滚动（设置面板） */
 .cl-dialog--tall { width: min(440px, 100%); height: min(640px, 100%); border-radius: var(--radius-window); }
 .cl-dialog--lg { width: min(560px, 100%); }

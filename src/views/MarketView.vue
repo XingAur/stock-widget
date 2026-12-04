@@ -34,12 +34,13 @@
       <span v-if="error" class="cl-badge cl-badge--danger market-error" :title="error">刷新失败</span>
     </div>
 
-    <div class="market-grid-wrap">
+    <div class="market-grid-wrap cl-scroll">
       <p v-if="error" class="cl-hint market-retry" role="status">
         {{ cards.length ? '当前显示上次成功获取的数据。' : '' }}{{ retryText }}
       </p>
       <div v-if="cards.length === 0" class="cl-empty market-empty">
-        <p class="cl-empty__title">{{ error ? '行情刷新失败' : loading ? '加载中...' : '暂无行情数据' }}</p>
+        <span v-if="loading && !error" class="cl-spinner"></span>
+        <p class="cl-empty__title">{{ error ? '行情刷新失败' : loading ? '加载中…' : '暂无行情数据' }}</p>
         <span v-if="error" class="cl-empty__desc">{{ error }}</span>
       </div>
 
@@ -54,9 +55,9 @@
           <div class="cl-stat__value market-card-percent" :class="{ 'cl-rise': card.up, 'cl-fall': card.down }">
             <span class="cl-stat__arrow market-arrow">{{ card.up ? '▲' : card.down ? '▼' : '' }}</span>{{ card.percentText }}
           </div>
-          <div v-if="card.memberText" class="cl-stat__delta market-card-members">
-            <span class="cl-rise gain">{{ card.memberText.split(' · ')[0] }}</span>
-            <span class="cl-fall lose">{{ card.memberText.split(' · ')[1] }}</span>
+          <div v-if="card.memberParts" class="cl-stat__delta market-card-members">
+            <span class="cl-rise gain">{{ card.memberParts[0] }}</span>
+            <span v-if="card.memberParts[1]" class="cl-fall lose">{{ card.memberParts[1] }}</span>
           </div>
           <div v-else class="cl-stat__delta market-card-price">
             <span class="cl-secondary">{{ card.priceText }}</span>
@@ -71,14 +72,22 @@
         class="cl-iconbtn cl-iconbtn--accent is-active market-globe-btn"
         type="button"
         title="返回自选"
+        aria-label="返回自选列表"
         @click="goBackToWatchlist"
       >
         <Globe aria-hidden="true" />
       </button>
       <span class="cl-spacer"></span>
       <div class="cl-statusbar__actions market-bottom-actions">
-        <button class="cl-iconbtn refresh-btn" type="button" title="刷新" :disabled="loading" @click="refreshNow">
-          <RotateCw aria-hidden="true" />
+        <button
+          class="cl-iconbtn refresh-btn"
+          type="button"
+          title="刷新"
+          aria-label="刷新市场行情"
+          :disabled="loading"
+          @click="refreshNow"
+        >
+          <RotateCw :class="{ 'is-spinning': loading }" aria-hidden="true" />
         </button>
         <span class="cl-statusbar__time update-time">{{ lastUpdate ? formatTime(lastUpdate) : '--:--:--' }}</span>
       </div>
@@ -87,7 +96,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
+import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { Globe, RotateCw } from 'lucide-vue-next'
 import { fetchGlobalIndices, type GlobalIndexData, type MarketKey } from '../api/stock'
 import { useStockStore } from '../stores/stock'
@@ -102,6 +111,7 @@ import {
   toMarketCardModel,
   type MarketViewMode
 } from '../utils/market'
+import { formatTime } from '../utils/format'
 import { readPersistedSlice, updatePersistedSlice } from '../utils/persistence'
 import { logError } from '../utils/logger'
 import { marketErrorMessage, marketRefreshDelay, readMarketSnapshot, saveMarketSnapshot } from '../utils/marketRefresh'
@@ -115,6 +125,7 @@ const loading = ref(false)
 const error = ref('')
 const lastUpdate = ref<Date | null>(null)
 const failures = ref(0)
+
 const retryText = computed(() => {
   if (loading.value) return '正在重试…'
   const delay = marketRefreshDelay(failures.value, false)
@@ -127,7 +138,13 @@ let requestKey: MarketKey | null = null
 
 const activeGroup = computed(() => findMarketGroup(activeMarket.value))
 const modeOptions = computed(() => marketViewModeOptions(activeGroup.value.hasSectors, activeMarket.value === 'cn'))
-const cards = computed(() => indices.value.map(toMarketCardModel))
+const cards = computed(() => indices.value.map((item) => {
+  const model = toMarketCardModel(item)
+  return {
+    ...model,
+    memberParts: model.memberText ? model.memberText.split(' · ') : null
+  }
+}))
 const isMarketOpen = computed(() => !error.value && isOpenMarket(indices.value))
 const statusText = computed(() => (
   error.value || indices.value.length === 0
@@ -138,10 +155,6 @@ const statusText = computed(() => (
 /** 当前视图实际请求的行情 key：默认行业板块（主流做法），可切概念/指数 */
 const currentDataKey = computed<MarketKey>(() => dataKeyForView(activeMarket.value, viewMode.value))
 
-function formatTime(date: Date): string {
-  return `${date.getHours().toString().padStart(2, '0')}:${date.getMinutes().toString().padStart(2, '0')}:${date.getSeconds().toString().padStart(2, '0')}`
-}
-
 async function load(): Promise<void> {
   const key = currentDataKey.value
   if (loading.value && requestKey === key) return
@@ -151,12 +164,8 @@ async function load(): Promise<void> {
   loading.value = true
   try {
     const data = await fetchGlobalIndices(key)
-    if (seq !== loadSeq || key !== currentDataKey.value) {
-      return
-    }
-    if (data.length === 0) {
-      throw new Error('行情服务未返回数据')
-    }
+    if (seq !== loadSeq || key !== currentDataKey.value) return
+    if (data.length === 0) throw new Error('行情服务未返回数据')
 
     indices.value = data
     error.value = ''
@@ -164,9 +173,7 @@ async function load(): Promise<void> {
     failures.value = 0
     saveMarketSnapshot(key, data, lastUpdate.value)
   } catch (caught) {
-    if (seq !== loadSeq) {
-      return
-    }
+    if (seq !== loadSeq) return
     failures.value += 1
     error.value = marketErrorMessage(key, caught)
     logError(`市场行情刷新失败（${key}，连续失败 ${failures.value} 次）`, caught)
@@ -194,23 +201,16 @@ function restoreSnapshot(): void {
 }
 
 function switchMarket(market: MarketKey): void {
-  if (activeMarket.value === market) {
-    return
-  }
-
+  if (activeMarket.value === market) return
   activeMarket.value = market
-  // 进入新市场回到默认视图：默认行业板块（主流做法），纯指数市场只有指数
-  viewMode.value = findMarketGroup(market).hasSectors ? 'industry' : 'indices'
+  viewMode.value = defaultViewMode(market)
   restoreSnapshot()
   updatePersistedSlice('activeMarket', market)
   void load()
 }
 
 function switchView(mode: MarketViewMode): void {
-  if (viewMode.value === mode) {
-    return
-  }
-
+  if (viewMode.value === mode) return
   viewMode.value = mode
   restoreSnapshot()
   void load()
@@ -225,13 +225,6 @@ function refreshNow(): void {
 function goBackToWatchlist(): void {
   stockStore.setActiveAssetType(lastWatchlistViewType())
 }
-
-watch(() => stockStore.activeAssetType, (next) => {
-  // 从市场页切走时停止轮询由 onUnmounted 负责；切回时立即拉一次最新数据
-  if (next === 'market' && indices.value.length === 0) {
-    void load()
-  }
-})
 
 onMounted(() => {
   const rememberedMarket = readPersistedSlice('activeMarket')
@@ -250,19 +243,69 @@ onUnmounted(() => {
 </script>
 
 <style scoped>
-.market-view{position:relative;flex:1;min-height:0;display:flex;flex-direction:column;padding:6px 0 0}
-.market-tabs{margin:0 10px 6px}
-.market-status-line{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:0 10px 8px}
-.market-status{height:22px;padding:0 10px;border-radius:var(--radius-pill);font-size:var(--fs-xs);font-weight:600}
-.market-error{min-width:0;overflow:hidden;text-overflow:ellipsis}
-.market-grid-wrap{flex:1;min-height:0;overflow-y:auto;padding:0 10px}
-.market-grid{--cols:2;padding-bottom:6px}
-.market-card-members span{opacity:.8}
-.market-card-change{opacity:.8}
-.market-empty{height:100%}
-.market-retry{margin:4px 0 8px;overflow-wrap:anywhere}
-@media (max-width:230px){
-  .market-grid{--cols:1}
-  .market-status-line{flex-wrap:wrap}
+.market-view {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  padding: var(--gap) 0 0;
+}
+
+.market-tabs {
+  margin: 0 var(--pad) var(--gap);
+}
+
+.market-status-line {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--gap);
+  margin: 0 var(--pad) var(--gap);
+}
+
+.market-status {
+  height: var(--ctl-h-sm);
+  padding: 0 10px;
+  border-radius: var(--radius-pill);
+  font-size: var(--fs-xs);
+  font-weight: 600;
+}
+
+.market-error {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.market-grid-wrap {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 0 var(--pad);
+}
+
+.market-grid {
+  --cols: 2;
+  padding-bottom: 6px;
+}
+
+.market-empty {
+  height: 100%;
+}
+
+.market-retry {
+  margin: 4px 0 8px;
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 230px) {
+  .market-grid {
+    --cols: 1;
+  }
+
+  .market-status-line {
+    flex-wrap: wrap;
+  }
 }
 </style>

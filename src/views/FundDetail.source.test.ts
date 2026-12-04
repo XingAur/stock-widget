@@ -2,12 +2,17 @@ import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 
 const source = readFileSync(new URL('./FundDetail.vue', import.meta.url), 'utf8')
+const headerSource = readFileSync(new URL('../components/fund/FundQuoteHeader.vue', import.meta.url), 'utf8')
+const actionBarSource = readFileSync(new URL('../components/fund/FundActionBar.vue', import.meta.url), 'utf8')
 
 describe('FundDetail source', () => {
   it('provides the complete chart-first fund detail structure', () => {
     expect(source).toContain('关联板块')
     expect(source).toContain('业绩走势')
     expect(source).toContain('我的收益')
+    expect(source).toContain('FundQuoteHeader')
+    expect(source).toContain('FundPositionSummary')
+    expect(source).toContain('FundActionBar')
     expect(source).toContain('FundRelatedHoldings')
     expect(source).toContain('FundPerformanceChart')
     expect(source).toContain('FundIncomeChart')
@@ -25,13 +30,13 @@ describe('FundDetail source', () => {
   })
 
   it('exposes position actions and distinguishes confirmed NAV from estimates', () => {
-    expect(source).toContain('加仓')
-    expect(source).toContain('减仓')
-    expect(source).toContain('交易记录')
-    expect(source).toContain('修改持仓')
-    expect(source).toContain('更多')
-    expect(source).toContain('已确认净值')
-    expect(source).toContain('持仓估算')
+    expect(actionBarSource).toContain('加仓')
+    expect(actionBarSource).toContain('减仓')
+    expect(actionBarSource).toContain('交易记录')
+    expect(actionBarSource).toContain('修改持仓')
+    expect(actionBarSource).toContain('更多')
+    expect(headerSource).toContain('已确认净值')
+    expect(headerSource).toContain('持仓估算')
     expect(source).toContain('resolveFundDisplayQuote')
     expect(source).toContain("displayQuote.value?.source === 'estimate'")
   })

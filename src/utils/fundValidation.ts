@@ -1,4 +1,5 @@
 import type { FundNavPointLike } from './fundLedger'
+import { formatLocalDate } from './format'
 
 export type FundPositionFormMode = 'buy' | 'sell' | 'adjust'
 
@@ -30,7 +31,7 @@ export function validateFundPositionForm(
   mode: FundPositionFormMode,
   values: FundPositionFormValues,
   availableShares = 0,
-  currentDate = new Date().toISOString().slice(0, 10),
+  currentDate = formatLocalDate(),
   minimumDate = ''
 ): string[] {
   const errors: string[] = []
@@ -104,9 +105,14 @@ export function findNavOnOrBefore(
   history: readonly FundNavPointLike[],
   date: string
 ): MatchedFundNav | null {
-  const matched = [...history]
-    .filter((point) => point.date <= date && Number.isFinite(point.nav) && point.nav > 0)
-    .sort((left, right) => right.date.localeCompare(left.date))[0]
+  let matched: FundNavPointLike | null = null
+  for (const point of history) {
+    if (point.date <= date && Number.isFinite(point.nav) && point.nav > 0) {
+      if (!matched || point.date > matched.date) {
+        matched = point
+      }
+    }
+  }
 
   return matched ? { ...matched, shifted: matched.date !== date } : null
 }

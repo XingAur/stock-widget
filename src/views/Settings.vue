@@ -250,7 +250,7 @@
           <div class="cl-setting settings-row">
             <div class="cl-setting__info">
               <span class="cl-setting__label">显示分时折线图</span>
-              <span class="cl-setting__desc">关闭后窗口可缩窄至 200</span>
+              <span class="cl-setting__desc">关闭后窗口可缩窄至 200px</span>
             </div>
             <label class="cl-switch">
               <input type="checkbox" aria-label="显示分时折线图" :checked="settings.settings.showSparklines" @change="toggleShowSparklines">
@@ -262,6 +262,7 @@
     </div>
 
     <footer class="cl-dialog__foot settings-footer">
+      <p v-if="actionError" class="settings-hint is-error settings-footer-error" role="alert">{{ actionError }}</p>
       <button class="cl-btn cl-btn--block cl-btn--lg reset-btn" type="button" :disabled="pendingKeys.reset" @click="handleReset">恢复默认</button>
     </footer>
   </div>
@@ -317,6 +318,7 @@ function setNativeGlass(event: Event) {
   settings.updateSettings('nativeGlass', (event.target as HTMLSelectElement).value as NativeGlassMode)
 }
 const pendingKeys = ref<Partial<Record<'alwaysOnTop' | 'autoStart' | 'reset', boolean>>>({})
+const actionError = ref('')
 
 function setPending(key: 'alwaysOnTop' | 'autoStart' | 'reset', value: boolean) {
   pendingKeys.value = {
@@ -328,10 +330,12 @@ function setPending(key: 'alwaysOnTop' | 'autoStart' | 'reset', value: boolean) 
 async function toggleAlwaysOnTop() {
   if (pendingKeys.value.alwaysOnTop) return
 
+  actionError.value = ''
   setPending('alwaysOnTop', true)
   try {
     await toggleAlwaysOnTopWithEffect(settings, invoke)
   } catch (e) {
+    actionError.value = `设置置顶失败：${e instanceof Error ? e.message : String(e)}`
     console.error('Set always on top error:', e)
   } finally {
     setPending('alwaysOnTop', false)
@@ -341,10 +345,12 @@ async function toggleAlwaysOnTop() {
 async function toggleAutoStart() {
   if (pendingKeys.value.autoStart) return
 
+  actionError.value = ''
   setPending('autoStart', true)
   try {
     await toggleAutoStartWithEffect(settings, invoke)
   } catch (e) {
+    actionError.value = `设置开机自启失败：${e instanceof Error ? e.message : String(e)}`
     console.error('Set auto start error:', e)
   } finally {
     setPending('autoStart', false)
@@ -490,12 +496,14 @@ onUnmounted(() => {
 async function handleReset() {
   if (pendingKeys.value.reset) return
 
+  actionError.value = ''
   setPending('reset', true)
   try {
     shortcutConflictError.value = ''
     await resetSettingsWithEffects(settings, invoke)
     await applyGlobalShortcuts()
   } catch (e) {
+    actionError.value = `恢复默认设置失败：${e instanceof Error ? e.message : String(e)}`
     console.error('Reset settings error:', e)
   } finally {
     setPending('reset', false)
@@ -710,7 +718,13 @@ async function handleReset() {
 }
 
 .settings-footer {
+  flex-direction: column;
   padding: 10px 14px 14px;
   border-top: 1px solid var(--divider-color);
+}
+
+.settings-footer-error {
+  width: 100%;
+  margin-bottom: 4px;
 }
 </style>

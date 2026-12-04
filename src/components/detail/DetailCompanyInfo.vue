@@ -1,7 +1,7 @@
 <template>
   <section class="company-card">
     <header class="cl-section-head cl-section-head--lg company-head">
-      公司资料
+      <h3 class="company-heading">公司资料</h3>
       <span v-if="profile?.fullName" class="cl-section-head__sub">{{ profile.fullName }}</span>
     </header>
 
@@ -43,7 +43,7 @@
           </li>
         </ul>
         <p v-else class="cl-hint">暂无公告</p>
-        <p v-if="openError" class="cl-hint open-error">{{ openError }}</p>
+        <p v-if="openError" class="cl-hint open-error" role="alert">{{ openError }}</p>
       </div>
     </template>
   </section>
@@ -90,26 +90,162 @@ async function openNotice(url: string) {
 </script>
 
 <style scoped>
-.company-card{flex-shrink:0;display:flex;flex-direction:column;gap:12px;margin-top:12px;padding-top:12px;border-top:1px solid var(--divider-color)}
-.company-head{margin:0}
-.company-state{flex-direction:row;min-height:96px}
-.company-block{display:flex;flex-direction:column;gap:6px;min-width:0}
-.company-block h4{margin:0;font-size:var(--fs-sm);font-weight:700;color:var(--text-secondary)}
-.board-tags{display:flex;flex-wrap:wrap;gap:6px}
-.board-tags .cl-tag{height:22px;font-size:var(--fs-xs)}
-.company-facts{display:grid;grid-template-columns:repeat(3,auto 1fr);gap:4px 10px;margin:0;font-size:var(--fs-sm)}
-.company-facts dt{color:var(--text-muted);white-space:nowrap}
-.company-facts dd{margin:0;color:var(--text-primary);font-weight:600;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.company-intro{margin:0;font-size:var(--fs-sm);line-height:1.65;color:var(--text-primary);display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden;white-space:pre-line}
-.company-intro.expanded{display:block}
-.intro-toggle{align-self:flex-start;padding:0 6px}
-.notice-list{list-style:none;margin:0;padding:0}
-.notice-item{width:100%;display:flex;align-items:center;gap:10px;padding:7px 4px;border:0;border-radius:var(--radius-xs);background:transparent;color:var(--text-primary);font:inherit;font-size:var(--fs-sm);text-align:left;cursor:pointer;transition:background var(--ease)}
-.notice-item:hover{background:var(--surface-2)}
-.notice-item:hover .notice-title{color:var(--accent-text)}
-.notice-date{flex:0 0 auto;color:var(--text-muted);font-variant-numeric:tabular-nums}
-.notice-title{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.notice-category{flex:0 0 auto;height:20px;font-size:10px}
-.open-error{color:var(--fall)}
-@media (max-width:720px){.company-facts{grid-template-columns:auto 1fr}.notice-category{display:none}}
+.company-card {
+  flex-shrink: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px solid var(--divider-color);
+}
+
+.company-head {
+  margin: 0;
+}
+
+.company-heading {
+  margin: 0;
+  font: inherit;
+  color: inherit;
+}
+
+.company-state {
+  flex-direction: row;
+  min-height: 96px;
+}
+
+.company-block {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.company-block h4 {
+  margin: 0;
+  font-size: var(--fs-sm);
+  font-weight: 700;
+  color: var(--text-secondary);
+}
+
+.board-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.board-tags .cl-tag {
+  height: 22px;
+  font-size: var(--fs-xs);
+}
+
+.company-facts {
+  display: grid;
+  grid-template-columns: repeat(3, auto 1fr);
+  gap: 4px 10px;
+  margin: 0;
+  font-size: var(--fs-sm);
+}
+
+.company-facts dt {
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+
+.company-facts dd {
+  margin: 0;
+  color: var(--text-primary);
+  font-weight: 600;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.company-intro {
+  margin: 0;
+  font-size: var(--fs-sm);
+  line-height: 1.65;
+  color: var(--text-primary);
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  white-space: pre-line;
+}
+
+.company-intro.expanded {
+  display: block;
+}
+
+.intro-toggle {
+  align-self: flex-start;
+  padding: 0 6px;
+}
+
+.notice-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.notice-item {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 7px 4px;
+  border: 0;
+  border-radius: var(--radius-xs);
+  background: transparent;
+  color: var(--text-primary);
+  font: inherit;
+  font-size: var(--fs-sm);
+  text-align: left;
+  cursor: pointer;
+  transition: background var(--ease);
+}
+
+.notice-item:hover {
+  background: var(--surface-2);
+}
+
+.notice-item:hover .notice-title {
+  color: var(--accent-text);
+}
+
+.notice-date {
+  flex: 0 0 auto;
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.notice-title {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.notice-category {
+  flex: 0 0 auto;
+  height: 20px;
+  font-size: var(--fs-xs);
+}
+
+.open-error {
+  color: var(--c-err-text);
+}
+
+@media (max-width: 720px) {
+  .company-facts {
+    grid-template-columns: auto 1fr;
+  }
+
+  .notice-category {
+    display: none;
+  }
+}
 </style>

@@ -36,6 +36,7 @@ export const initScript = `
   const PERSIST_KEY = ${JSON.stringify(MOCK_PERSIST_KEY)};
   const state = {
     calls: [],
+    commandDelays: {},
     dragCount: 0,
     stocks: [],
     windowBounds: { x: 1560, y: 128, width: 350, height: 600, scale: 1.25 }
@@ -67,6 +68,8 @@ export const initScript = `
     },
     invoke: async function (cmd, args) {
       state.calls.push(cmd);
+      const delay = state.commandDelays[cmd];
+      if (delay) await new Promise(resolve => setTimeout(resolve, delay));
       switch (cmd) {
         case 'plugin:window|scale_factor':
           return state.windowBounds.scale;
@@ -115,8 +118,11 @@ export const initScript = `
           return null;
         case 'fetch_stocks':
           return (args.codes || []).flatMap(function (code) { return stockByCode(code); });
-        case 'search_stock':
-          return [{ code: '600000', name: '浦发银行', market: '上海' }];
+        case 'search_stock': {
+          const keyword = String(args.keyword).trim();
+          return state.stocks.filter(stock => stock.code.includes(keyword) || stock.name.includes(keyword))
+            .map(stock => ({ code: stock.code, name: stock.name, market: stock.code.startsWith('6') ? '上海' : '深圳' }));
+        }
         case 'search_funds': {
           const keyword = String(args.keyword || '');
           if (keyword.includes('白酒') || keyword === '161725') {
